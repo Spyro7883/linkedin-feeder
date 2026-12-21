@@ -3,7 +3,8 @@ const list = document.querySelector('#people');
 const status = document.querySelector('#status');
 let hideTogglePending = false;
 async function render() {
-  const { people = [], linkedinDiagnostic, posts = [], autoEnabled = true, hideCheckTabs = false, scanStatus } = await chrome.storage.local.get(['people', 'linkedinDiagnostic', 'posts', 'autoEnabled', 'hideCheckTabs', 'scanStatus']);
+  const { people = [], linkedinDiagnostic, posts = [], autoEnabled = true, hideCheckTabs = false, scanStatus, autoBackupStatus } = await chrome.storage.local.get(['people', 'linkedinDiagnostic', 'posts', 'autoEnabled', 'hideCheckTabs', 'scanStatus', 'autoBackupStatus']);
+  document.querySelector('#auto-backup-status').textContent = autoBackupStatus ? autoBackupStatus.message : 'Automatic backup starts when sources are available.';
   document.querySelector('#auto').checked = autoEnabled;
   if (!hideTogglePending) document.querySelector('#hide-tabs').checked = hideCheckTabs;
   document.querySelector('#scan-status').textContent = scanStatus ? `${scanStatus.message} · ${new Date(scanStatus.at).toLocaleTimeString('en-US')}` : 'Automatic checks run hourly while the browser and extension are active.';
@@ -86,4 +87,4 @@ document.querySelector('#hide-tabs').addEventListener('change', async event => {
     await render();
   }
 });
-chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && (changes.linkedinDiagnostic || changes.posts || changes.scanStatus || changes.autoEnabled || changes.hideCheckTabs)) render(); });
+chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && (changes.linkedinDiagnostic || changes.posts || changes.scanStatus || changes.autoEnabled || changes.hideCheckTabs || changes.autoBackupStatus || changes.people)) render(); });

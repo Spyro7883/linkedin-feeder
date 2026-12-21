@@ -10,7 +10,7 @@ An experimental browser extension that saves posts from selected LinkedIn source
 2. Select **Load Temporary Add-on**, then choose `manifest.json` from this folder.
 3. Open the extensions menu and select **My LinkedIn Feed for Feeder**.
 
-Firefox removes temporary add-ons when it closes. You must load the extension again after restarting Firefox. Use **Export sources** before switching installations or closing a temporary installation; see Source backup below.
+Firefox removes temporary add-ons when it closes. You must load the extension again after restarting Firefox. Automatic backup files can be imported after reloading the extension; see Source backup below.
 
 ### Permanent Firefox installation
 
@@ -39,7 +39,9 @@ You can also open a selected person's LinkedIn activity page and scroll through 
 
 ## Source backup
 
-In the extension menu, **Export sources** opens the backup page, where you can download a JSON file containing LinkedIn source URLs and labels. Keep it private. After reinstalling, use **Import sources**, then choose that file on the backup page; the import adds missing sources and preserves existing ones. Export a fresh copy whenever the source list changes. This is a manual backup, not automatic sync, and it does not contain saved posts or read/unread history.
+In Firefox, when the extension starts with a nonempty source list, and whenever the list changes, it automatically saves a timestamped JSON file to `Downloads/linkedin-feeder-backups/`. Older files are retained, including when you remove all sources. The popup reports success or failure; saving depends on browser download settings and available disk space. These files contain LinkedIn source URLs and labels: keep them private.
+
+After reinstalling, choose **Import sources** and select the latest suitable backup; imports merge with existing sources. **Export sources** also provides a manual backup. Neither method includes saved posts or read/unread history, and this is not cloud sync. Automatic backup starts only after the updated extension is loaded and Firefox grants its downloads permission. Backups accumulate in the downloads folder; remove old copies manually if desired. Automatic backup is not currently supported in Chrome or Edge service workers; use manual export there.
 
 ## Automatic checks
 
@@ -80,4 +82,5 @@ node tests/interactions.test.cjs
 node tests/diagnostic.test.cjs
 node tests/backup.test.cjs
 node tests/backup-page.test.cjs
+node tests/auto-backup.test.cjs
 ```
