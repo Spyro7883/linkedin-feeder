@@ -17,14 +17,14 @@ async function schedulePeriodic() {
   if (!(await api.alarms.get(PERIODIC))) await api.alarms.create(PERIODIC, { periodInMinutes: INTERVAL_MINUTES });
 }
 async function startScan() {
-  if (starting) return { ok: false, message: 'O verificare este deja în curs.' };
+  if (starting) return { ok: false, message: 'A check is already in progress.' };
   starting = true;
   try {
     const state = await api.storage.local.get(['people', 'scanJob']);
-    if (state.scanJob?.running) return { ok: false, message: 'O verificare este deja în curs.' };
+    if (state.scanJob?.running) return { ok: false, message: 'A check is already in progress.' };
     if (!(state.people || []).length) {
-      await setStatus('Adaugă cel puțin o persoană pentru verificare.');
-      return { ok: false, message: 'Adaugă cel puțin o persoană.' };
+      await setStatus('Add at least one person to check.');
+      return { ok: false, message: 'Add at least one person.' };
     }
     await api.storage.local.set({ scanJob: { running: true, queue: state.people.map(p => ({ name: p.name, url: p.url })), pending: null, checked: 0, failed: 0 } });
     await openNext();
@@ -36,7 +36,7 @@ async function openNext() {
   if (!job?.running || job.pending) return;
   if (!job.queue.length) {
     await api.storage.local.set({ scanJob: { ...job, running: false } });
-    await setStatus(`Verificare încheiată: ${job.checked} profiluri, ${job.failed} fără confirmare.`);
+    await setStatus(`Check complete: ${job.checked} profiles, ${job.failed} unconfirmed.`);
     return;
   }
   const person = job.queue[0];
@@ -49,11 +49,11 @@ async function openNext() {
     const url = `${person.url}recent-activity/all/`;
     const tab = await api.tabs.create({ url, active: false });
     await api.storage.local.set({ scanJob: { ...job, queue: job.queue.slice(1), pending: { tabId: tab.id, name: person.name, url, startedAt: Date.now() } } });
-    await setStatus(`Se verifică ${person.name} (${job.checked + 1}/${job.checked + job.queue.length}).`);
+    await setStatus(`Checking ${person.name} (${job.checked + 1}/${job.checked + job.queue.length}).`);
     await api.alarms.create(TIMEOUT, { delayInMinutes: TIMEOUT_MINUTES });
   } catch (error) {
     await api.storage.local.set({ scanJob: { ...job, queue: job.queue.slice(1), checked: job.checked + 1, failed: job.failed + 1 } });
-    await setStatus(`Nu am putut deschide profilul: ${String(error.message || error).slice(0, 120)}`);
+    await setStatus(`Could not open profile: ${String(error.message || error).slice(0, 120)}`);
     await openNext();
   }
 }
@@ -85,14 +85,14 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   if (message?.type === 'SCAN_PAGE_READY' && sender.tab?.id != null) {
-    finishPending(sender.tab.id, true).catch(error => setStatus(`Eroare: ${String(error.message || error)}`));
+    finishPending(sender.tab.id, true).catch(error => setStatus(`Error: ${String(error.message || error)}`));
   }
 });
 api.alarms.onAlarm.addListener(alarm => {
-  if (alarm.name === PERIODIC) startScan().catch(error => setStatus(`Eroare: ${String(error.message || error)}`));
+  if (alarm.name === PERIODIC) startScan().catch(error => setStatus(`Error: ${String(error.message || error)}`));
   if (alarm.name === TIMEOUT) api.storage.local.get('scanJob').then(({ scanJob }) => {
     if (scanJob?.pending) return finishPending(scanJob.pending.tabId, false);
-  }).catch(error => setStatus(`Eroare: ${String(error.message || error)}`));
+  }).catch(error => setStatus(`Error: ${String(error.message || error)}`));
 });
 api.runtime.onInstalled.addListener(() => {
   // An extension reload may interrupt a pending job. Avoid closing any stale tab.
@@ -101,4 +101,4 @@ api.runtime.onInstalled.addListener(() => {
 api.runtime.onStartup.addListener(() => {
   api.storage.local.set({ scanJob: { running: false, queue: [], pending: null, checked: 0, failed: 0 } }).then(schedulePeriodic);
 });
-schedulePeriodic().catch(error => setStatus(`Eroare la programare: ${String(error.message || error)}`));
+schedulePeriodic().catch(error => setStatus(`Scheduling error: ${String(error.message || error)}`));

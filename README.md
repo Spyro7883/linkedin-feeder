@@ -1,26 +1,51 @@
-# Lista mea pentru Feeder
+# My LinkedIn Feed for Feeder
 
-Extensie locală experimentală pentru Chrome și Edge: salvează postările vizibile de la profilurile LinkedIn selectate și le afișează într-un panou în pagina Feeder.
+An experimental browser extension that saves posts from selected LinkedIn profiles locally and displays them in a panel on the Feeder reader page.
 
-## Instalare
+## Install
 
-1. Deschide `chrome://extensions` în Chrome sau `edge://extensions` în Edge.
-2. Activează **Developer mode / Mod dezvoltator**.
-3. Apasă **Load unpacked / Încărcați extensia despachetată** și selectează acest folder (`apps/linkedin-feeder`).
-4. Fixează extensia în bara browserului și apasă pe pictograma ei.
-5. Introdu numele și linkul complet `https://www.linkedin.com/in/.../` pentru fiecare persoană.
-6. Deschide LinkedIn în același browser, autentifică-te, apoi deschide profilul persoanei și secțiunea sa Activitate → Postări. Derulează: extensia încearcă să recunoască postările afișate.
-7. Deschide sau reîncarcă `https://feeder.co/reader` și apasă butonul **LinkedIn** din dreapta jos.
+### Firefox
 
-## Verificare automată
+1. Open `about:debugging#/runtime/this-firefox`.
+2. Select **Load Temporary Add-on**, then choose `manifest.json` from this folder.
+3. Open the extensions menu and select **My LinkedIn Feed for Feeder**.
 
-Extensia verifică aproximativ o dată pe oră, cât timp Firefox și extensia sunt active. Deschide pe rând file inactive pentru profilurile alese și le închide după ce recunoaște postările sau după aproximativ 30 de secunde. Dacă selectezi o filă deschisă de extensie, aceasta rămâne deschisă. Poți dezactiva verificarea automată sau porni una imediat din meniul extensiei, prin **Verifică acum**. O pagină care nu încarcă postări sau cere autentificare este raportată ca neconfirmată, nu ca succes.
+Firefox removes temporary add-ons when it closes. You must load the extension again after restarting Firefox.
 
-## Limite
+### Chrome or Edge
 
-- Este un panou adăugat local de extensie în pagina Feeder, nu un feed nativ Feeder. Nu se sincronizează cu aplicația mobilă Feeder sau cu alte browsere.
-- Nu garantează că recunoaște toate postările: LinkedIn își poate schimba interfața. Preia postări încărcate pe pagina de activitate, cu link și text detectabile; nu derulează automat pentru postări mai vechi și nu extrage imagini.
-- Postările sunt salvate local în stocarea extensiei (maximum 500), inclusiv conținutul vizibil. Eliminarea extensiei șterge datele stocate. Ștergerea unei persoane ascunde postările ei, dar nu șterge automat copiile salvate; postările pot fi eliminate individual din panou. O postare eliminată poate reapărea dacă este încă vizibilă pe LinkedIn.
-- Extensia nu cere parola și nu trimite date către un server propriu. Browserul are acces la pagina LinkedIn și folosește sesiunea existentă.
-- LinkedIn interzice extensiile care extrag date sau automatizează activități pe site; folosirea poate atrage restricții de cont. Consultă https://www.linkedin.com/help/linkedin/answer/a1341543.
-- Fluxul automat nu a fost încă verificat end-to-end pe un cont LinkedIn real. Fiind instalată temporar în Firefox, extensia trebuie reîncărcată după închiderea browserului.
+1. Open `chrome://extensions` in Chrome or `edge://extensions` in Edge.
+2. Turn on **Developer mode** and select **Load unpacked**.
+3. Select this extension folder and open it from the extensions menu.
+
+The extension has been used in Firefox; the current version has not been tested end-to-end in Chrome or Edge.
+
+## Use
+
+1. Sign in to LinkedIn in the same browser.
+2. Open the extension and add a name and a full LinkedIn profile URL, such as `https://www.linkedin.com/in/example/`.
+3. Select **Check now**, or leave **Check automatically every hour** enabled.
+4. Open or reload `https://feeder.co/reader` and select **LinkedIn** in the bottom-right corner.
+
+You can also open a selected person's LinkedIn activity page and scroll through it to collect recognized posts.
+
+## Automatic checks
+
+While the browser and extension are active, checks run approximately once an hour. The extension opens one inactive tab at a time for the selected profiles and closes each after it detects posts or after approximately 30 seconds. If you select a tab opened by the extension, it stays open. Use the extension menu to turn automatic checks on or off or start a check immediately. Pages that do not load recognizable posts, including pages requesting sign-in, are reported as unconfirmed.
+
+## Limitations and privacy
+
+- The LinkedIn panel is injected locally into the Feeder page. It is not a native Feeder feed and does not sync to the Feeder mobile app or other browsers.
+- LinkedIn can change its interface, so detection may fail or miss posts. Checks read posts loaded on an activity page; they do not automatically scroll for older posts or extract images.
+- Up to 500 posts, including their visible text, are stored in the browser's extension storage. Removing the extension removes its stored data. Removing a person hides their posts but does not erase their stored copies. Individual posts can be removed from the panel; a removed post may be collected again if it is still visible on LinkedIn.
+- The extension does not request your password or send data to a server operated by this project. It accesses LinkedIn using your existing browser session.
+- LinkedIn prohibits extensions that scrape or automate activity on its site. Using the extension may lead to account restrictions. See [LinkedIn's policy](https://www.linkedin.com/help/linkedin/answer/a1341543).
+- The automatic checking flow has not yet been verified end-to-end against a real LinkedIn account.
+
+## Tests
+
+Run the background-check tests with Node.js:
+
+```sh
+node tests/background.test.cjs
+```
