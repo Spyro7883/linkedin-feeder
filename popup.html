@@ -1,0 +1,7 @@
+<!doctype html>
+<html lang="ro"><head><meta charset="utf-8"><link rel="stylesheet" href="popup.css"><title>Lista mea pentru Feeder</title></head>
+<body><main><h1>Persoane urmărite</h1><p>Adaugă linkul profilului LinkedIn. Postările vizibile sunt salvate pe acest dispozitiv.</p>
+<form id="form"><label for="name">Nume</label><input id="name" placeholder="Ex. Alex Jouatte" required maxlength="100"><label for="url">Link profil LinkedIn</label><input id="url" type="url" placeholder="https://www.linkedin.com/in/.../" required><button>Adaugă persoana</button></form>
+<p id="status" role="status"></p><ul id="people"></ul>
+<div class="scan-controls"><label><input id="auto" type="checkbox"> Verifică automat la fiecare oră</label><button id="scan" type="button">Verifică acum</button><p id="scan-status" class="hint" role="status"></p></div>
+<p id="diagnostic" class="hint"></p><p class="hint">Verificarea deschide temporar file LinkedIn inactive. Postările apar în panoul „LinkedIn” din Feeder.</p></main><script src="popup.js"></script></body></html>

@@ -1,0 +1,60 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const fs = require('node:fs');
+const path = require('node:path');
+
+function fixture(people) {
+  const data = { people };
+  const listeners = {};
+  const tabs = new Map();
+  const closed = [];
+  let nextId = 1;
+  const event = name => ({ addListener: fn => { listeners[name] = fn; } });
+  const api = {
+    storage: { local: {
+      async get(keys) { const result = {}; for (const key of (Array.isArray(keys) ? keys : [keys])) result[key] = data[key]; return result; },
+      async set(value) { Object.assign(data, structuredClone(value)); }
+    } },
+    alarms: { async clear() {}, async create() {}, async get() { return null; }, onAlarm: event('alarm') },
+    tabs: {
+      async create(options) { const tab = { id: nextId++, ...options }; tabs.set(tab.id, tab); return tab; },
+      async get(id) { if (!tabs.has(id)) throw Error('missing'); return tabs.get(id); },
+      async remove(id) { tabs.delete(id); closed.push(id); }
+    },
+    runtime: { onMessage: event('message'), onInstalled: event('install'), onStartup: event('startup') }
+  };
+  const code = fs.readFileSync(path.join(__dirname, '..', 'background.js'), 'utf8');
+  vm.runInNewContext(code, { browser: api, console, Date });
+  return { data, tabs, closed, listeners, async send(message, sender = {}) {
+    return new Promise(resolve => {
+      const asyncResponse = listeners.message(message, sender, resolve);
+      if (asyncResponse !== true) resolve();
+    });
+  }, async flush() { for (let i = 0; i < 12; i++) await new Promise(resolve => setImmediate(resolve)); } };
+}
+
+test('scans sequentially, closes only inactive tabs, and completes', async () => {
+  const f = fixture([{ name: 'A', url: 'https://www.linkedin.com/in/a/' }, { name: 'B', url: 'https://www.linkedin.com/in/b/' }]);
+  assert.equal((await f.send({ type: 'SCAN_NOW' })).ok, true);
+  assert.equal(f.tabs.size, 1);
+  assert.equal((await f.send({ type: 'SCAN_NOW' })).ok, false);
+  await f.send({ type: 'SCAN_PAGE_READY' }, { tab: { id: 1 } }); await f.flush();
+  assert.deepEqual(f.closed, [1]); assert.equal(f.tabs.size, 1);
+  f.tabs.get(2).active = true;
+  await f.send({ type: 'SCAN_PAGE_READY' }, { tab: { id: 2 } }); await f.flush();
+  assert.deepEqual(f.closed, [1]); assert.equal(f.tabs.has(2), true);
+  assert.equal(f.data.scanJob.running, false); assert.equal(f.data.scanJob.checked, 2);
+});
+
+test('timeout closes the extension-created tab and reports failure', async () => {
+  const f = fixture([{ name: 'A', url: 'https://www.linkedin.com/in/a/' }]);
+  await f.send({ type: 'SCAN_NOW' });
+  f.listeners.alarm({ name: 'linkedin-scan-timeout' }); await f.flush();
+  assert.equal(f.data.scanJob.running, false); assert.equal(f.data.scanJob.failed, 1);
+  assert.deepEqual(f.closed, [1]);
+});
+
+test('empty list does not open tabs', async () => {
+  const f = fixture([]); assert.equal((await f.send({ type: 'SCAN_NOW' })).ok, false); assert.equal(f.tabs.size, 0);
+});
