@@ -23,8 +23,8 @@ async function startScan() {
     const state = await api.storage.local.get(['people', 'scanJob']);
     if (state.scanJob?.running) return { ok: false, message: 'A check is already in progress.' };
     if (!(state.people || []).length) {
-      await setStatus('Add at least one person to check.');
-      return { ok: false, message: 'Add at least one person.' };
+      await setStatus('Add at least one source to check.');
+      return { ok: false, message: 'Add at least one source.' };
     }
     await api.storage.local.set({ scanJob: { running: true, queue: state.people.map(p => ({ name: p.name, url: p.url })), pending: null, checked: 0, failed: 0 } });
     await openNext();
@@ -36,7 +36,7 @@ async function openNext() {
   if (!job?.running || job.pending) return;
   if (!job.queue.length) {
     await api.storage.local.set({ scanJob: { ...job, running: false } });
-    await setStatus(`Check complete: ${job.checked} profiles, ${job.failed} unconfirmed.`);
+    await setStatus(`Check complete: ${job.checked} sources, ${job.failed} unconfirmed.`);
     return;
   }
   const person = job.queue[0];
@@ -46,14 +46,15 @@ async function openNext() {
     await openNext(); return;
   }
   try {
-    const url = `${person.url}recent-activity/all/`;
+    const url = SourceUtils.scanURL(person.url);
+    if (!url) throw new Error('Unsupported source URL');
     const tab = await api.tabs.create({ url, active: false });
     await api.storage.local.set({ scanJob: { ...job, queue: job.queue.slice(1), pending: { tabId: tab.id, name: person.name, url, startedAt: Date.now() } } });
     await setStatus(`Checking ${person.name} (${job.checked + 1}/${job.checked + job.queue.length}).`);
     await api.alarms.create(TIMEOUT, { delayInMinutes: TIMEOUT_MINUTES });
   } catch (error) {
     await api.storage.local.set({ scanJob: { ...job, queue: job.queue.slice(1), checked: job.checked + 1, failed: job.failed + 1 } });
-    await setStatus(`Could not open profile: ${String(error.message || error).slice(0, 120)}`);
+    await setStatus(`Could not open source: ${String(error.message || error).slice(0, 120)}`);
     await openNext();
   }
 }

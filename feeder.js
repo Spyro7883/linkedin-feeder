@@ -9,18 +9,19 @@ document.body.append(toggle, panel);
 toggle.onclick = () => { panel.hidden = !panel.hidden; if (!panel.hidden) render(); };
 async function render() {
   const { posts = [], people = [] } = await chrome.storage.local.get(['posts', 'people']);
-  const active = new Set(people.map(person => person.url));
+  const active = new Map(people.map(person => [person.url, person.name]));
   scroll.replaceChildren();
   const visible = posts.filter(post => active.has(post.authorUrl));
   if (!visible.length) { const empty = document.createElement('p'); empty.className = 'sf-empty'; empty.textContent = 'Add people in the extension and check their posts. Recognized posts will appear here.'; scroll.append(empty); return; }
   for (const post of visible) {
     const card = document.createElement('article');
-    const author = document.createElement('strong'); author.textContent = post.sourceActivity ? `Activity: ${post.author}` : post.author;
+    const sourceName = active.get(post.authorUrl) || post.author;
+    const author = document.createElement('strong'); author.textContent = post.sourceActivity ? `Activity: ${sourceName}` : sourceName;
     const date = document.createElement('small'); date.textContent = ` · saved ${new Date(post.capturedAt).toLocaleString('en-US')}`;
     const body = document.createElement('p'); body.textContent = post.text;
     const link = document.createElement('a'); link.href = post.url; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = 'Open on LinkedIn';
     const remove = document.createElement('button'); remove.className = 'sf-remove'; remove.textContent = '  ·  Remove';
-    remove.onclick = async () => { const data = await chrome.storage.local.get('posts'); await chrome.storage.local.set({posts: (data.posts || []).filter(p => p.url !== post.url)}); };
+    remove.onclick = async () => { const data = await chrome.storage.local.get('posts'); await chrome.storage.local.set({posts: (data.posts || []).filter(p => p.url !== post.url || p.authorUrl !== post.authorUrl)}); };
     card.append(author, date, body, link, remove); scroll.append(card);
   }
 }

@@ -1,14 +1,6 @@
 const form = document.querySelector('#form');
 const list = document.querySelector('#people');
 const status = document.querySelector('#status');
-function normalizedProfile(value) {
-  try {
-    const url = new URL(value);
-    if (url.protocol !== 'https:' || !['linkedin.com', 'www.linkedin.com'].includes(url.hostname)) return null;
-    const match = url.pathname.match(/^\/in\/([^/]+)\/?/i);
-    return match ? `https://www.linkedin.com/in/${match[1].toLowerCase()}/` : null;
-  } catch { return null; }
-}
 async function render() {
   const { people = [], linkedinDiagnostic, posts = [], autoEnabled = true, scanStatus } = await chrome.storage.local.get(['people', 'linkedinDiagnostic', 'posts', 'autoEnabled', 'scanStatus']);
   document.querySelector('#auto').checked = autoEnabled;
@@ -32,13 +24,12 @@ async function render() {
 }
 form.addEventListener('submit', async event => {
   event.preventDefault();
-  const name = document.querySelector('#name').value.trim();
-  const url = normalizedProfile(document.querySelector('#url').value.trim());
-  if (!name || !url) { status.textContent = 'Enter a name and a linkedin.com/in/... profile URL.'; return; }
+  const source = SourceUtils.parseSource(document.querySelector('#url').value.trim());
+  if (!source) { status.textContent = 'Enter a valid LinkedIn profile, group, or company URL.'; return; }
   const { people = [] } = await chrome.storage.local.get('people');
-  if (people.some(p => p.url === url)) { status.textContent = 'This profile is already on the list.'; return; }
-  await chrome.storage.local.set({ people: [...people, { name, url }] });
-  form.reset(); status.textContent = 'Added. Open the profile and visit Activity / Posts.'; await render();
+  if (people.some(p => p.url === source.url)) { status.textContent = 'This source is already on the list.'; return; }
+  await chrome.storage.local.set({ people: [...people, { ...source, nameIsPlaceholder: true }] });
+  form.reset(); status.textContent = 'Added. The name will update when the page is checked.'; await render();
 });
 render();
 document.querySelector('#scan').addEventListener('click', async () => {

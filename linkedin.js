@@ -1,11 +1,12 @@
 // Inspect only LinkedIn pages opened by the user; make no background requests.
 function profileURL(value) {
-  try {
-    const u = new URL(value, location.href);
-    const m = u.pathname.match(/^\/in\/([^/]+)/i);
-    return ['www.linkedin.com', 'linkedin.com'].includes(u.hostname) && m
-      ? `https://www.linkedin.com/in/${m[1].toLowerCase()}/` : '';
-  } catch { return ''; }
+  try { return SourceUtils.parseSource(new URL(value, location.href).href)?.url || ''; }
+  catch { return ''; }
+}
+function pageName() {
+  const segments = document.title.split('|').map(s => s.trim()).filter(Boolean);
+  const name = segments.find(s => !/^(?:linkedin|activity|posts|groups|companies|feed)$/i.test(s));
+  return name && name.length <= 120 ? name : '';
 }
 function postURL(card) {
   for (const element of [card, ...card.querySelectorAll('[data-urn], [data-id]')]) {
@@ -32,11 +33,26 @@ async function capture() {
   running = true;
   try {
     const { people = [], posts = [] } = await chrome.storage.local.get(['people', 'posts']);
-    const known = new Set(posts.map(p => p.url));
+    const known = new Set(posts.map(p => `${p.authorUrl}\n${p.url}`));
     const added = [];
     const cards = document.querySelectorAll('article, .feed-shared-update-v2, [data-urn*="urn:li:activity"], [data-urn*="urn:li:ugcPost"], [data-id*="urn:li:activity"], [data-test-id="main-feed-activity-card"], main [role="listitem"]');
-    const activityProfile = /\/recent-activity\//i.test(location.pathname)
-      ? people.find(p => p.url === profileURL(location.href)) : null;
+    const parsedPage = SourceUtils.parseSource(location.href);
+    const isSourcePage = parsedPage && (parsedPage.kind === 'groups' ||
+      (parsedPage.kind === 'company' && /\/posts(?:\/|$)/i.test(location.pathname)) ||
+      (parsedPage.kind === 'in' && /\/recent-activity\//i.test(location.pathname)));
+    let activityProfile = isSourcePage ? people.find(p => p.url === parsedPage.url) : null;
+    if (activityProfile?.nameIsPlaceholder) {
+      const name = pageName();
+      if (name) {
+        const fresh = await chrome.storage.local.get('people');
+        const current = (fresh.people || []).find(p => p.url === activityProfile.url);
+        if (current?.nameIsPlaceholder) {
+          const updated = (fresh.people || []).map(p => p.url === current.url ? { ...p, name, nameIsPlaceholder: false } : p);
+          await chrome.storage.local.set({ people: updated });
+          activityProfile = { ...activityProfile, name, nameIsPlaceholder: false };
+        }
+      }
+    }
     let identified = 0;
     let pageReady = false;
     for (const card of cards) {
@@ -44,18 +60,19 @@ async function capture() {
       const body = card.querySelector('.feed-shared-update-v2__description, .update-components-text, .feed-shared-text, [class*="update-components-text"], [data-test-id="main-feed-activity-card__commentary"], [data-testid="expandable-text-box"]');
       const text = (body?.innerText || body?.textContent || '').trim().slice(0, 4000);
       if (activityProfile && text) pageReady = true;
-      if (known.has(url)) continue;
       const actor = card.querySelector('.update-components-actor, .feed-shared-actor, [class*="update-components-actor"]');
       const authorLink = (actor || card).querySelector('a[href*="/in/"]');
       const explicitAuthor = authorLink ? people.find(p => p.url === profileURL(authorLink.href)) : null;
       // When no author link is present, identify only the profile activity page,
       // not the author of the underlying post (which may be a repost).
-      const source = explicitAuthor || activityProfile;
+      const source = activityProfile || explicitAuthor;
       if (!source) continue;
+      const key = `${source.url}\n${url}`;
+      if (known.has(key)) continue;
       identified++;
       if (!text) continue;
-      known.add(url);
-      added.push({ url, author: source.name, authorUrl: source.url, sourceActivity: !explicitAuthor, text, capturedAt: new Date().toISOString() });
+      known.add(key);
+      added.push({ url, author: source.name, authorUrl: source.url, sourceActivity: Boolean(activityProfile && activityProfile.url !== explicitAuthor?.url), text, capturedAt: new Date().toISOString() });
     }
     const update = { linkedinDiagnostic: { at: Date.now(), cards: cards.length, identified, added: added.length, onActivityPage: Boolean(activityProfile) } };
     if (added.length) update.posts = [...added, ...posts].slice(0, 500);

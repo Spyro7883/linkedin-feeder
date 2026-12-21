@@ -25,7 +25,7 @@ function fixture(people) {
     runtime: { onMessage: event('message'), onInstalled: event('install'), onStartup: event('startup') }
   };
   const code = fs.readFileSync(path.join(__dirname, '..', 'background.js'), 'utf8');
-  vm.runInNewContext(code, { browser: api, console, Date });
+  vm.runInNewContext(code, { browser: api, console, Date, SourceUtils: require('../source.js') });
   return { data, tabs, closed, listeners, async send(message, sender = {}) {
     return new Promise(resolve => {
       const asyncResponse = listeners.message(message, sender, resolve);
@@ -57,4 +57,19 @@ test('timeout closes the extension-created tab and reports failure', async () =>
 
 test('empty list does not open tabs', async () => {
   const f = fixture([]); assert.equal((await f.send({ type: 'SCAN_NOW' })).ok, false); assert.equal(f.tabs.size, 0);
+});
+
+test('opens a group directly instead of appending the profile activity path', async () => {
+  const f = fixture([{ name: 'Group 123', url: 'https://www.linkedin.com/groups/123/' }]);
+  await f.send({ type: 'SCAN_NOW' });
+  assert.equal(f.tabs.get(1).url, 'https://www.linkedin.com/groups/123/');
+});
+
+test('normalizes supported links and rejects external websites', () => {
+  const { parseSource, scanURL } = require('../source.js');
+  assert.equal(parseSource('https://www.linkedin.com/in/Jane/?x=1').url, 'https://www.linkedin.com/in/jane/');
+  assert.equal(parseSource('https://www.linkedin.com/groups/123/?x=1').url, 'https://www.linkedin.com/groups/123/');
+  assert.equal(scanURL('https://www.linkedin.com/company/example/'), 'https://www.linkedin.com/company/example/posts/');
+  assert.equal(parseSource('https://linkedin.com.attacker.test/in/person/'), null);
+  assert.equal(parseSource('https://www.linkedin.com/feed/'), null);
 });

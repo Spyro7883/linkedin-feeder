@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="popup.css"><title>My LinkedIn Feed for Feeder</title></head>
-<body><main><h1>Following</h1><p>Add a LinkedIn profile link. Visible posts are saved on this device.</p>
-<form id="form"><label for="name">Name</label><input id="name" placeholder="e.g. Jane Doe" required maxlength="100"><label for="url">LinkedIn profile URL</label><input id="url" type="url" placeholder="https://www.linkedin.com/in/.../" required><button>Add person</button></form>
+<body><main><h1>Following</h1><p>Add a LinkedIn profile, group or company page. Posts are saved on this device.</p>
+<form id="form"><label for="url">LinkedIn URL</label><input id="url" type="url" placeholder="https://www.linkedin.com/in/.../" required><button>Add source</button></form>
 <p id="status" role="status"></p><ul id="people"></ul>
 <div class="scan-controls"><label><input id="auto" type="checkbox"> Check automatically every hour</label><button id="scan" type="button">Check now</button><p id="scan-status" class="hint" role="status"></p></div>
-<p id="diagnostic" class="hint"></p><p class="hint">Checks temporarily open inactive LinkedIn tabs. Posts appear in the LinkedIn panel in Feeder.</p></main><script src="popup.js"></script></body></html>
+<p id="diagnostic" class="hint"></p><p class="hint">Checks temporarily open inactive LinkedIn tabs. Posts appear in the LinkedIn panel in Feeder.</p></main><script src="source.js"></script><script src="popup.js"></script></body></html>
