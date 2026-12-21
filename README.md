@@ -1,6 +1,6 @@
 # My LinkedIn Feed for Feeder
 
-An experimental browser extension that saves posts from selected LinkedIn profiles locally and displays them in a panel on the Feeder reader page.
+An experimental browser extension that saves posts from selected LinkedIn sources locally and displays them in a two-column workspace on the Feeder reader page.
 
 ## Install
 
@@ -25,7 +25,7 @@ The extension has been used in Firefox; the current version has not been tested 
 1. Sign in to LinkedIn in the same browser.
 2. Open the extension and add a LinkedIn URL, such as a profile (`https://www.linkedin.com/in/example/`), a group (`https://www.linkedin.com/groups/123/`), or a company (`https://www.linkedin.com/company/example/`). The extension uses the name from the page title when available; otherwise it shows a label derived from the URL.
 3. Select **Check now**, or leave **Check automatically every hour** enabled.
-4. Open or reload `https://feeder.co/reader` and select **LinkedIn** in the bottom-right corner.
+4. Open or reload `https://feeder.co/reader` and select **LinkedIn** in the sidebar. If the sidebar cannot be detected, a floating LinkedIn button appears instead.
 
 You can also open a selected person's LinkedIn activity page and scroll through it to collect recognized posts.
 
@@ -37,7 +37,7 @@ In Firefox, the extension requests `tabHide` when it is loaded. Allow that permi
 
 ## Limitations and privacy
 
-- The LinkedIn panel is injected locally into the Feeder page. It is not a native Feeder feed and does not sync to the Feeder mobile app or other browsers.
+- The LinkedIn workspace is injected locally into the Feeder page. It is not a native Feeder feed and does not sync to the Feeder mobile app or other browsers. It shows the latest 50 saved posts, marks a post read when opened, and stores read status locally. Previously saved posts are initially unread.
 - LinkedIn can change its interface, so detection may fail or miss posts. Checks read posts loaded on an activity page; they do not automatically scroll for older posts or extract images.
 - Posts are grouped by day and sorted by a timestamp estimated from their LinkedIn URL, using the browser's local time zone. LinkedIn does not document this format; for reposts, the timestamp can refer to an activity rather than the original publication. Posts without a usable timestamp appear under “Date unavailable”.
 - Group and company page support is experimental and has not been verified on live pages. A group must be accessible to the signed-in account; joining or following it is not performed by the extension.
@@ -54,4 +54,6 @@ Run the background-check tests with Node.js:
 node tests/background.test.cjs
 node tests/capture.test.cjs
 node tests/post-date.test.cjs
+node tests/post-view.test.cjs
+node tests/reader-ui.test.cjs
 ```
