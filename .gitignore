@@ -1,0 +1,6 @@
+*backup*.json
+*debug*.html
+*debug*.json
+*.xpi
+*.zip
+__pycache__/

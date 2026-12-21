@@ -1,0 +1,6 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Source backup</title><link rel="stylesheet" href="backup-page.css"></head>
+<body><main><h1>Source backup</h1><p>Export or restore your LinkedIn source list. Backup files contain source URLs and labels; keep them private. Posts and reading history are not included.</p>
+<section><h2>Import sources</h2><p>Select a previously exported JSON file. Existing sources will be kept.</p><label for="backup-file">Choose backup file</label><input id="backup-file" type="file" accept="application/json,.json"><p id="import-status" role="status"></p></section>
+<section><h2>Export sources</h2><p>Download a fresh backup after changing your list.</p><button id="export" type="button">Export sources</button><p id="export-status" role="status"></p></section>
+<script src="source.js"></script><script src="backup.js"></script><script src="backup-page.js"></script></main></body></html>

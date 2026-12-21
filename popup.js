@@ -34,6 +34,15 @@ form.addEventListener('submit', async event => {
   form.reset(); status.textContent = 'Added. The name will update when the page is checked.'; await render();
 });
 render();
+const backupStatus = document.querySelector('#backup-status');
+async function openBackupPage(mode) {
+  try {
+    const api = globalThis.browser || globalThis.chrome;
+    await api.tabs.create({ url: `${api.runtime.getURL('backup-page.html')}#${mode}` });
+  } catch (error) { backupStatus.textContent = error.message || 'Could not open the backup page.'; }
+}
+document.querySelector('#export-sources').addEventListener('click', () => openBackupPage('export'));
+document.querySelector('#import-sources').addEventListener('click', () => openBackupPage('import'));
 document.querySelector('#scan').addEventListener('click', async () => {
   try { const result = await chrome.runtime.sendMessage({ type: 'SCAN_NOW' }); if (!result?.ok) status.textContent = result?.message || 'The check could not start.'; else status.textContent = 'Check started.'; }
   catch { status.textContent = 'Reload the extension and try again.'; }

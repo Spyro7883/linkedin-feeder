@@ -10,7 +10,15 @@ An experimental browser extension that saves posts from selected LinkedIn source
 2. Select **Load Temporary Add-on**, then choose `manifest.json` from this folder.
 3. Open the extensions menu and select **My LinkedIn Feed for Feeder**.
 
-Firefox removes temporary add-ons when it closes. You must load the extension again after restarting Firefox.
+Firefox removes temporary add-ons when it closes. You must load the extension again after restarting Firefox. Use **Export sources** before switching installations or closing a temporary installation; see Source backup below.
+
+### Permanent Firefox installation
+
+Release Firefox requires an add-on signed by Mozilla. To prepare an unlisted package for self-distribution, run `python build_firefox.py` from this folder. It creates a ZIP in the workspace `outputs` folder. Submit the ZIP to the Mozilla Add-ons Developer Hub using the **On your own / unlisted** distribution option, then download and install the signed `.xpi` after Mozilla approves it. The unsigned ZIP is not directly installable as a permanent Firefox add-on. An unlisted submission is not publicly listed, but Mozilla receives the extension source for review.
+
+The build assigns a stable Firefox add-on ID in the package, without changing the temporary add-on's manifest. Keep that ID stable for future signed versions. Update the version before rebuilding and signing a subsequent release. An unlisted version has no automatic update service configured; future versions must be signed and installed again.
+
+Before moving from the temporary add-on to the signed add-on, export the source list and verify the backup file exists. Import that file into the signed add-on: they use different IDs and do not share storage automatically. Do not remove the temporary add-on until you have confirmed the imported list.
 
 ### Chrome or Edge
 
@@ -29,6 +37,10 @@ The extension has been used in Firefox; the current version has not been tested 
 
 You can also open a selected person's LinkedIn activity page and scroll through it to collect recognized posts.
 
+## Source backup
+
+In the extension menu, **Export sources** opens the backup page, where you can download a JSON file containing LinkedIn source URLs and labels. Keep it private. After reinstalling, use **Import sources**, then choose that file on the backup page; the import adds missing sources and preserves existing ones. Export a fresh copy whenever the source list changes. This is a manual backup, not automatic sync, and it does not contain saved posts or read/unread history.
+
 ## Automatic checks
 
 While the browser and extension are active, checks run approximately once an hour. The extension opens one inactive tab at a time for the selected sources and closes each after it detects posts or after approximately 30 seconds. If you select a tab opened by the extension, it stays open. Use the extension menu to turn automatic checks on or off or start a check immediately. Pages that do not load recognizable posts, including pages requesting sign-in, are reported as unconfirmed.
@@ -44,7 +56,7 @@ In Firefox, the extension requests `tabHide` when it is loaded. Allow that permi
 - Posts are grouped by day and sorted by a timestamp estimated from their LinkedIn URL, using the browser's local time zone. LinkedIn does not document this format; for reposts, the timestamp can refer to an activity rather than the original publication. Posts without a usable timestamp appear under “Date unavailable”.
 - Group and company page support is experimental and has not been verified on live pages. A group must be accessible to the signed-in account; joining or following it is not performed by the extension.
 - Up to 500 posts, including their visible text, are stored in the browser's extension storage. Removing the extension removes its stored data. Removing a person hides their posts but does not erase their stored copies. Individual posts can be removed from the panel; a removed post may be collected again if it is still visible on LinkedIn.
-- The extension does not request your password or send data to a server operated by this project. It accesses LinkedIn using your existing browser session.
+- The extension does not request your password or send extracted posts to a server operated by this project. It accesses LinkedIn using your existing browser session. Its reader adds post content to the Feeder page, so scripts running on that page can access the displayed content. The Firefox signing package declares browsing activity and website content conservatively; the extension opens selected LinkedIn URLs and displays their content on Feeder.
 - LinkedIn prohibits extensions that scrape or automate activity on its site. Using the extension may lead to account restrictions. See [LinkedIn's policy](https://www.linkedin.com/help/linkedin/answer/a1341543).
 - The automatic checking flow has not yet been verified end-to-end against a real LinkedIn account.
 
@@ -66,4 +78,6 @@ node tests/post-view.test.cjs
 node tests/reader-ui.test.cjs
 node tests/interactions.test.cjs
 node tests/diagnostic.test.cjs
+node tests/backup.test.cjs
+node tests/backup-page.test.cjs
 ```
