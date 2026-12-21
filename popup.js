@@ -1,9 +1,11 @@
 const form = document.querySelector('#form');
 const list = document.querySelector('#people');
 const status = document.querySelector('#status');
+let hideTogglePending = false;
 async function render() {
-  const { people = [], linkedinDiagnostic, posts = [], autoEnabled = true, scanStatus } = await chrome.storage.local.get(['people', 'linkedinDiagnostic', 'posts', 'autoEnabled', 'scanStatus']);
+  const { people = [], linkedinDiagnostic, posts = [], autoEnabled = true, hideCheckTabs = false, scanStatus } = await chrome.storage.local.get(['people', 'linkedinDiagnostic', 'posts', 'autoEnabled', 'hideCheckTabs', 'scanStatus']);
   document.querySelector('#auto').checked = autoEnabled;
+  if (!hideTogglePending) document.querySelector('#hide-tabs').checked = hideCheckTabs;
   document.querySelector('#scan-status').textContent = scanStatus ? `${scanStatus.message} · ${new Date(scanStatus.at).toLocaleTimeString('en-US')}` : 'Automatic checks run hourly while the browser and extension are active.';
   const diagnostic = document.querySelector('#diagnostic');
   diagnostic.textContent = !linkedinDiagnostic ? 'No LinkedIn page detected yet. Reload the posts page.' : linkedinDiagnostic.error
@@ -40,4 +42,24 @@ document.querySelector('#auto').addEventListener('change', async event => {
   try { const result = await chrome.runtime.sendMessage({ type: 'SET_AUTO', enabled: event.target.checked }); if (!result?.ok) throw new Error(result?.message); }
   catch { status.textContent = 'Could not change the schedule.'; await render(); }
 });
-chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && (changes.linkedinDiagnostic || changes.posts || changes.scanStatus || changes.autoEnabled)) render(); });
+document.querySelector('#hide-tabs').addEventListener('change', async event => {
+  const enabled = event.target.checked;
+  const hideStatus = document.querySelector('#hide-status');
+  hideTogglePending = true;
+  try {
+    if (enabled) {
+      const api = globalThis.browser || globalThis.chrome;
+      if (!api.tabs.hide) throw new Error('Tab hiding is available in Firefox only.');
+      const granted = await api.permissions.contains({ permissions: ['tabHide'] });
+      if (!granted) throw new Error('Firefox has not granted tab hiding. Reload the extension and allow the permission.');
+    }
+    await chrome.storage.local.set({ hideCheckTabs: enabled });
+    hideStatus.textContent = enabled ? 'Check tabs will be hidden when possible.' : 'Check tabs will be visible.';
+  } catch (error) {
+    hideStatus.textContent = error.message || 'Could not change tab visibility.';
+  } finally {
+    hideTogglePending = false;
+    await render();
+  }
+});
+chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && (changes.linkedinDiagnostic || changes.posts || changes.scanStatus || changes.autoEnabled || changes.hideCheckTabs)) render(); });

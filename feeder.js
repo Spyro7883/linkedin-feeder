@@ -13,11 +13,24 @@ async function render() {
   scroll.replaceChildren();
   const visible = posts.filter(post => active.has(post.authorUrl));
   if (!visible.length) { const empty = document.createElement('p'); empty.className = 'sf-empty'; empty.textContent = 'Add people in the extension and check their posts. Recognized posts will appear here.'; scroll.append(empty); return; }
-  for (const post of visible) {
+  const dateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: 'full' });
+  const timeFormatter = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
+  let lastDay = null;
+  for (const { post, timestamp } of PostDate.sorted(visible)) {
+    const dateValue = timestamp === null ? null : new Date(timestamp);
+    const dayKey = dateValue ? `${dateValue.getFullYear()}-${dateValue.getMonth()}-${dateValue.getDate()}` : 'unknown';
+    if (dayKey !== lastDay) {
+      const heading = document.createElement('h2');
+      heading.className = 'sf-day';
+      heading.textContent = dateValue ? dateFormatter.format(dateValue) : 'Date unavailable';
+      scroll.append(heading); lastDay = dayKey;
+    }
     const card = document.createElement('article');
     const sourceName = active.get(post.authorUrl) || post.author;
     const author = document.createElement('strong'); author.textContent = post.sourceActivity ? `Activity: ${sourceName}` : sourceName;
-    const date = document.createElement('small'); date.textContent = ` · saved ${new Date(post.capturedAt).toLocaleString('en-US')}`;
+    const date = document.createElement('small');
+    date.textContent = dateValue ? ` · approximately ${timeFormatter.format(dateValue)}` : ' · publication date unavailable';
+    if (dateValue) date.title = 'Estimated from the LinkedIn activity ID; reposts may have a different timestamp.';
     const body = document.createElement('p'); body.textContent = post.text;
     const link = document.createElement('a'); link.href = post.url; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = 'Open on LinkedIn';
     const remove = document.createElement('button'); remove.className = 'sf-remove'; remove.textContent = '  ·  Remove';

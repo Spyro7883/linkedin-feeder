@@ -33,10 +33,13 @@ You can also open a selected person's LinkedIn activity page and scroll through 
 
 While the browser and extension are active, checks run approximately once an hour. The extension opens one inactive tab at a time for the selected sources and closes each after it detects posts or after approximately 30 seconds. If you select a tab opened by the extension, it stays open. Use the extension menu to turn automatic checks on or off or start a check immediately. Pages that do not load recognizable posts, including pages requesting sign-in, are reported as unconfirmed.
 
+In Firefox, the extension requests `tabHide` when it is loaded. Allow that permission, then turn on **Hide check tabs in Firefox** in the extension menu. Checking tabs are briefly created and then hidden; Firefox may show its own notification the first time. If hiding is unavailable or denied, checks continue with visible inactive tabs. The extension closes its own unchanged checking tabs when finished. If a checking tab has been selected, unhidden, or navigated elsewhere, it is retained; a hidden tab that navigated away is shown again.
+
 ## Limitations and privacy
 
 - The LinkedIn panel is injected locally into the Feeder page. It is not a native Feeder feed and does not sync to the Feeder mobile app or other browsers.
 - LinkedIn can change its interface, so detection may fail or miss posts. Checks read posts loaded on an activity page; they do not automatically scroll for older posts or extract images.
+- Posts are grouped by day and sorted by a timestamp estimated from their LinkedIn URL, using the browser's local time zone. LinkedIn does not document this format; for reposts, the timestamp can refer to an activity rather than the original publication. Posts without a usable timestamp appear under “Date unavailable”.
 - Group and company page support is experimental and has not been verified on live pages. A group must be accessible to the signed-in account; joining or following it is not performed by the extension.
 - Up to 500 posts, including their visible text, are stored in the browser's extension storage. Removing the extension removes its stored data. Removing a person hides their posts but does not erase their stored copies. Individual posts can be removed from the panel; a removed post may be collected again if it is still visible on LinkedIn.
 - The extension does not request your password or send data to a server operated by this project. It accesses LinkedIn using your existing browser session.
@@ -50,4 +53,5 @@ Run the background-check tests with Node.js:
 ```sh
 node tests/background.test.cjs
 node tests/capture.test.cjs
+node tests/post-date.test.cjs
 ```

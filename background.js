@@ -49,8 +49,20 @@ async function openNext() {
     const url = SourceUtils.scanURL(person.url);
     if (!url) throw new Error('Unsupported source URL');
     const tab = await api.tabs.create({ url, active: false });
-    await api.storage.local.set({ scanJob: { ...job, queue: job.queue.slice(1), pending: { tabId: tab.id, name: person.name, url, startedAt: Date.now() } } });
-    await setStatus(`Checking ${person.name} (${job.checked + 1}/${job.checked + job.queue.length}).`);
+    let hidden = false;
+    let hideFailed = false;
+    const { hideCheckTabs = false } = await api.storage.local.get('hideCheckTabs');
+    if (hideCheckTabs) {
+      try {
+        if (!api.tabs.hide || !(await api.permissions.contains({ permissions: ['tabHide'] }))) throw new Error('Tab hiding unavailable');
+        const hiddenIds = await api.tabs.hide(tab.id);
+        hidden = hiddenIds.includes(tab.id);
+        hideFailed = !hidden;
+      } catch { hideFailed = true; }
+    }
+    await api.storage.local.set({ scanJob: { ...job, queue: job.queue.slice(1), pending: { tabId: tab.id, name: person.name, url, hidden, startedAt: Date.now() } } });
+    const visibilityNote = hideFailed ? ' (tab could not be hidden)' : '';
+    await setStatus(`Checking ${person.name} (${job.checked + 1}/${job.checked + job.queue.length})${visibilityNote}.`);
     await api.alarms.create(TIMEOUT, { delayInMinutes: TIMEOUT_MINUTES });
   } catch (error) {
     await api.storage.local.set({ scanJob: { ...job, queue: job.queue.slice(1), checked: job.checked + 1, failed: job.failed + 1 } });
@@ -70,7 +82,9 @@ async function finishPending(tabId, success) {
     try {
       const tab = await api.tabs.get(tabId);
       const current = tab.url || tab.pendingUrl || '';
-      if (!tab.active && current.startsWith(job.pending.url)) await api.tabs.remove(tabId);
+      const userUnhidTab = job.pending.hidden && tab.hidden === false;
+      if (!tab.active && !userUnhidTab && current.startsWith(job.pending.url)) await api.tabs.remove(tabId);
+      else if (tab.hidden && api.tabs.show) await api.tabs.show(tabId);
     } catch { /* The tab was already closed. */ }
     await api.storage.local.set({ scanJob: { ...job, pending: null, checked: job.checked + 1, failed: job.failed + (success ? 0 : 1) } });
   } finally { finishing = false; }

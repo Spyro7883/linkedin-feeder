@@ -9,6 +9,8 @@ function fixture(people) {
   const listeners = {};
   const tabs = new Map();
   const closed = [];
+  const shown = [];
+  let canHide = false;
   let nextId = 1;
   const event = name => ({ addListener: fn => { listeners[name] = fn; } });
   const api = {
@@ -20,13 +22,16 @@ function fixture(people) {
     tabs: {
       async create(options) { const tab = { id: nextId++, ...options }; tabs.set(tab.id, tab); return tab; },
       async get(id) { if (!tabs.has(id)) throw Error('missing'); return tabs.get(id); },
-      async remove(id) { tabs.delete(id); closed.push(id); }
+      async remove(id) { tabs.delete(id); closed.push(id); },
+      async hide(id) { tabs.get(id).hidden = true; return [id]; },
+      async show(id) { tabs.get(id).hidden = false; shown.push(id); return [id]; }
     },
+    permissions: { async contains() { return canHide; } },
     runtime: { onMessage: event('message'), onInstalled: event('install'), onStartup: event('startup') }
   };
   const code = fs.readFileSync(path.join(__dirname, '..', 'background.js'), 'utf8');
   vm.runInNewContext(code, { browser: api, console, Date, SourceUtils: require('../source.js') });
-  return { data, tabs, closed, listeners, async send(message, sender = {}) {
+  return { data, tabs, closed, shown, listeners, enableHiding() { canHide = true; data.hideCheckTabs = true; }, async send(message, sender = {}) {
     return new Promise(resolve => {
       const asyncResponse = listeners.message(message, sender, resolve);
       if (asyncResponse !== true) resolve();
@@ -57,6 +62,35 @@ test('timeout closes the extension-created tab and reports failure', async () =>
 
 test('empty list does not open tabs', async () => {
   const f = fixture([]); assert.equal((await f.send({ type: 'SCAN_NOW' })).ok, false); assert.equal(f.tabs.size, 0);
+});
+
+test('hides and closes only the temporary checking tab', async () => {
+  const f = fixture([{ name: 'A', url: 'https://www.linkedin.com/in/a/' }]);
+  f.enableHiding();
+  await f.send({ type: 'SCAN_NOW' });
+  assert.equal(f.tabs.get(1).hidden, true);
+  await f.send({ type: 'SCAN_PAGE_READY' }, { tab: { id: 1 } }); await f.flush();
+  assert.deepEqual(f.closed, [1]);
+});
+
+test('shows a hidden checking tab if it navigated elsewhere', async () => {
+  const f = fixture([{ name: 'A', url: 'https://www.linkedin.com/in/a/' }]);
+  f.enableHiding();
+  await f.send({ type: 'SCAN_NOW' });
+  f.tabs.get(1).url = 'https://www.linkedin.com/login';
+  f.listeners.alarm({ name: 'linkedin-scan-timeout' }); await f.flush();
+  assert.deepEqual(f.closed, []);
+  assert.deepEqual(f.shown, [1]);
+});
+
+test('preserves a tab that the user unhid', async () => {
+  const f = fixture([{ name: 'A', url: 'https://www.linkedin.com/in/a/' }]);
+  f.enableHiding();
+  await f.send({ type: 'SCAN_NOW' });
+  f.tabs.get(1).hidden = false;
+  await f.send({ type: 'SCAN_PAGE_READY' }, { tab: { id: 1 } }); await f.flush();
+  assert.deepEqual(f.closed, []);
+  assert.equal(f.tabs.has(1), true);
 });
 
 test('opens a group directly instead of appending the profile activity path', async () => {
