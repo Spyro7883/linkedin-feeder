@@ -1,4 +1,4 @@
-// Source backups contain profile/group/company URLs and labels only.
+// Version 1 backups contain sources; version 2 also contains posts and read state.
 (function (root) {
   const MAX_SOURCES = 5000;
   function validateSources(input) {
@@ -34,7 +34,56 @@
     for (const source of additions) if (!seen.has(source.url)) { seen.add(source.url); result.push(source); }
     return { sources: result, added: result.length - current.length };
   }
-  const utils = { create, parse, merge };
+  const MAX_BACKUP_SIZE = 10 * 1024 * 1024;
+  function postKey(post) { return JSON.stringify(post.interaction ? [post.authorUrl, post.url, post.interaction] : [post.authorUrl, post.url]); }
+  function validatePosts(input) {
+    if (!Array.isArray(input) || input.length > 500) throw new Error('Invalid post list.');
+    return input.map(post => {
+      if (!post || typeof post !== 'object' || Array.isArray(post)) throw new Error('Invalid post.');
+      const source = root.SourceUtils.parseSource(post.authorUrl);
+      let url;
+      try { url = new URL(post.url); } catch { throw new Error('Invalid post URL.'); }
+      if (!source || url.protocol !== 'https:' || !['linkedin.com', 'www.linkedin.com'].includes(url.hostname) || url.username || url.password || url.port || !(/^\/(feed\/update|posts)\//i.test(url.pathname))) throw new Error('Invalid LinkedIn post.');
+      if (typeof post.text !== 'string' || post.text.length > 4000 || typeof post.author !== 'string' || post.author.length > 200 || (post.interaction != null && !['commented', 'reacted', 'reposted'].includes(post.interaction)) || (post.capturedAt != null && (typeof post.capturedAt !== 'string' || post.capturedAt.length > 64))) throw new Error('Invalid post contents.');
+      return { url: post.url, author: post.author, authorUrl: source.url, interaction: post.interaction || null, sourceActivity: Boolean(post.sourceActivity), text: post.text, ...(post.capturedAt ? { capturedAt: post.capturedAt } : {}) };
+    });
+  }
+  function validateReadKeys(input, posts) {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid read state.');
+    const result = {};
+    for (const post of posts) {
+      const key = postKey(post);
+      if (Object.hasOwn(input, key) && input[key] === true) result[key] = true;
+    }
+    return result;
+  }
+  function createFull({ people = [], posts = [], readKeys = {} }) {
+    const validPosts = validatePosts(posts);
+    return { format: 'linkedin-feeder-backup', version: 2, exportedAt: new Date().toISOString(), sources: validateSources(people), posts: validPosts, readKeys: validateReadKeys(readKeys, validPosts) };
+  }
+  function parseFull(text) {
+    if (typeof text !== 'string' || text.length > MAX_BACKUP_SIZE) throw new Error('Backup is too large or invalid.');
+    let data;
+    try { data = JSON.parse(text); } catch { throw new Error('The backup is not valid JSON.'); }
+    if (data?.format === 'linkedin-feeder-sources' && data.version === 1) return { sources: validateSources(data.sources), posts: [], readKeys: {} };
+    if (data?.format !== 'linkedin-feeder-backup' || data.version !== 2) throw new Error('Unsupported backup format.');
+    const posts = validatePosts(data.posts);
+    return { sources: validateSources(data.sources), posts, readKeys: validateReadKeys(data.readKeys, posts) };
+  }
+  function mergeFull(current, incoming) {
+    const sourceResult = merge(current.people || [], incoming.sources);
+    const currentPosts = validatePosts(current.posts || []);
+    const incomingPosts = validatePosts(incoming.posts);
+    const seen = new Set(currentPosts.map(postKey));
+    const addedPosts = [];
+    for (const post of incomingPosts) if (!seen.has(postKey(post))) { seen.add(postKey(post)); addedPosts.push(post); }
+    const posts = [...currentPosts, ...addedPosts].slice(0, 500);
+    // Existing posts retain their current read/unread state, including unread.
+    const readKeys = validateReadKeys(current.readKeys || {}, currentPosts);
+    Object.assign(readKeys, validateReadKeys(incoming.readKeys, addedPosts));
+    return { people: sourceResult.sources, posts, readKeys: validateReadKeys(readKeys, posts), addedSources: sourceResult.added, addedPosts: posts.length - currentPosts.length };
+  }
+  const utils = { create, parse, merge, createFull, parseFull, mergeFull, MAX_BACKUP_SIZE };
   if (typeof module !== 'undefined' && module.exports) {
     root.SourceUtils = root.SourceUtils || require('./source.js');
     module.exports = utils;

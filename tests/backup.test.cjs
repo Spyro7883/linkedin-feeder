@@ -23,3 +23,18 @@ test('rejects invalid URLs, invalid JSON, and unsupported formats', () => {
   assert.throws(() => Backup.parse(JSON.stringify({ format: 'other', version: 1, sources: [] })));
   assert.throws(() => Backup.parse(JSON.stringify({ format: 'linkedin-feeder-sources', version: 1, sources: [{ url: 'https://evil.example/in/example/' }] })));
 });
+test('full backup restores posts and read state and accepts old source backups', () => {
+  const post = { author: 'Example', authorUrl: original[0].url, url: 'https://www.linkedin.com/posts/example/', text: 'Example text' };
+  const key = JSON.stringify([post.authorUrl, post.url]);
+  const snapshot = Backup.createFull({ people: original, posts: [post], readKeys: { [key]: true } });
+  const parsed = Backup.parseFull(JSON.stringify(snapshot));
+  assert.equal(parsed.posts[0].text, post.text);
+  assert.equal(parsed.readKeys[key], true);
+  assert.equal(Backup.parseFull(JSON.stringify(Backup.create(original))).sources.length, 2);
+  const empty = Backup.mergeFull({}, parsed);
+  assert.equal(empty.readKeys[key], true);
+  const currentUnread = Backup.mergeFull({ people: original, posts: [post], readKeys: {} }, parsed);
+  assert.equal(currentUnread.posts.length, 1);
+  assert.equal(currentUnread.readKeys[key], undefined);
+  assert.throws(() => Backup.parseFull(JSON.stringify({ ...snapshot, posts: [{ ...post, url: 'https://other.example/post' }] })));
+});
