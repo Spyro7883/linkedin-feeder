@@ -33,7 +33,36 @@ function postURL(card) {
   const componentKey = commentary?.getAttribute('componentkey') || '';
   const ugc = componentKey.match(/\buserGeneratedContentId=(\d{19})\b/);
   if (ugc) return `https://www.linkedin.com/feed/update/urn:li:ugcPost:${ugc[1]}/`;
+  const share = componentKey.match(/\bcontentUrnShareUrn=ContentUrnShareUrn\(shareUrn=ShareUrn\(shareId=(\d{19})\)\)/);
+  if (share) return `https://www.linkedin.com/feed/update/urn:li:share:${share[1]}/`;
   return '';
+}
+function relativePostDate(card, body, now = Date.now()) {
+  if (!body) return null;
+  // Only short metadata before the post body is eligible, never its contents
+  // or comments. Relative LinkedIn dates are inherently approximate.
+  for (const header of card.querySelectorAll('p')) {
+    if (header.contains(body) || !(header.compareDocumentPosition(body) & 4)) continue;
+    const text = (header.innerText || header.textContent || '').replace(/[\u200b-\u200f\u2060\ufeff]/g, '').replace(/\s+/g, ' ').trim();
+    const match = text.match(/^(\d{1,3})\s*(min|mo|m|h|d|w|y)(?=\s|[\u2022\u00b7,]|$)/i);
+    if (!match) continue;
+    const unit = match[2].toLowerCase();
+    const minutes = { m: 1, min: 1, h: 60, d: 1440, w: 10080, mo: 43200, y: 525600 }[unit];
+    const value = Number(match[1]);
+    if (value > 0) return now - value * minutes * 60000;
+  }
+  return null;
+}
+// Some feed cards expose no post ID at all. The marker is only a local key,
+// not a LinkedIn post URL; use the visible text to identify the saved item.
+function localPostURL(text) {
+  const normalized = text.replace(/\s+/g, ' ').trim();
+  let a = 2166136261, b = 2246822519;
+  for (let i = 0; i < normalized.length; i++) {
+    a = Math.imul(a ^ normalized.charCodeAt(i), 16777619);
+    b = Math.imul(b ^ normalized.charCodeAt(i), 3266489917);
+  }
+  return `https://www.linkedin.com/feed/#local-${(a >>> 0).toString(16).padStart(8, '0')}${(b >>> 0).toString(16).padStart(8, '0')}`;
 }
 let timer = null;
 let running = false;
@@ -46,6 +75,9 @@ async function capture() {
     const itemKey = p => JSON.stringify(p.interaction ? [p.authorUrl, p.url, p.interaction] : [p.authorUrl, p.url]);
     const known = new Set(posts.map(itemKey));
     const added = [];
+    const updatedPosts = [...posts];
+    const migratedKeys = [];
+    let updated = false;
     const cards = document.querySelectorAll('article, .feed-shared-update-v2, [data-urn*="urn:li:activity"], [data-urn*="urn:li:ugcPost"], [data-id*="urn:li:activity"], [data-test-id="main-feed-activity-card"], main [role="listitem"]');
     const parsedPage = SourceUtils.parseSource(location.href);
     const isSourcePage = parsedPage && (parsedPage.kind === 'groups' ||
@@ -73,8 +105,6 @@ async function capture() {
       // Start the background home-feed scan even if the first batch of cards
       // has no usable post IDs. Later cards may contain recognizable posts.
       if (isHomeFeed && text) pageReady = true;
-      const url = postURL(card); if (!url) continue;
-      if (activityProfile && text) pageReady = true;
       const interaction = Interactions.detect(card, people);
       const actor = card.querySelector('.update-components-actor, .feed-shared-actor, [class*="update-components-actor"]');
       const authorLink = (actor || card).querySelector('a[href*="/in/"]');
@@ -83,15 +113,44 @@ async function capture() {
       // not the author of the underlying post (which may be a repost).
       const source = interaction?.person || activityProfile || explicitAuthor;
       if (!source) continue;
+      // When LinkedIn omits the post ID, capture only a card matched to a
+      // followed author, source page, or explicitly recognized interaction.
+      const url = postURL(card) || (text.length >= 20 ? localPostURL(text) : '');
+      if (!url) continue;
+      if (activityProfile && text) pageReady = true;
       const key = itemKey({ authorUrl: source.url, url, interaction: interaction?.type });
-      if (known.has(key)) continue;
+      const publishedAtApprox = relativePostDate(card, body);
+      if (known.has(key)) {
+        const index = updatedPosts.findIndex(post => itemKey(post) === key);
+        if (index >= 0 && !updatedPosts[index].publishedAtApprox && publishedAtApprox !== null) {
+          updatedPosts[index] = { ...updatedPosts[index], publishedAtApprox };
+          updated = true;
+        }
+        continue;
+      }
       identified++;
       if (!text) continue;
       known.add(key);
-      added.push({ url, author: source.name, authorUrl: source.url, interaction: interaction?.type || null, sourceActivity: Boolean(activityProfile && activityProfile.url !== explicitAuthor?.url), text, capturedAt: new Date().toISOString() });
+      if (!url.includes('#local-')) {
+        const oldKey = itemKey({ authorUrl: source.url, url: localPostURL(text), interaction: interaction?.type });
+        const index = updatedPosts.findIndex(post => itemKey(post) === oldKey);
+        if (index >= 0) {
+          updatedPosts[index] = { ...updatedPosts[index], url, ...(publishedAtApprox === null ? {} : { publishedAtApprox }) };
+          migratedKeys.push([oldKey, key]);
+          updated = true;
+          continue;
+        }
+      }
+      added.push({ url, author: source.name, authorUrl: source.url, interaction: interaction?.type || null, sourceActivity: Boolean(activityProfile && activityProfile.url !== explicitAuthor?.url), text, capturedAt: new Date().toISOString(), ...(publishedAtApprox === null ? {} : { publishedAtApprox }) });
     }
     const update = { linkedinDiagnostic: { at: Date.now(), cards: cards.length, identified, added: added.length, onActivityPage: Boolean(activityProfile) } };
-    if (added.length) update.posts = [...added, ...posts].slice(0, 500);
+    if (added.length || updated) update.posts = [...added, ...updatedPosts].slice(0, 500);
+    if (migratedKeys.length) {
+      const { readKeys = {} } = await chrome.storage.local.get('readKeys');
+      const next = { ...readKeys };
+      for (const [oldKey, newKey] of migratedKeys) if (next[oldKey]) { next[newKey] = true; delete next[oldKey]; }
+      update.readKeys = next;
+    }
     await chrome.storage.local.set(update);
     if (pageReady) chrome.runtime.sendMessage({ type: 'SCAN_PAGE_READY' }).catch(() => {});
   } catch (error) {
@@ -114,7 +173,9 @@ async function scanHome() {
   try {
     // Called only for a temporary tab created by this extension. Leave the
     // user's tab alone if they make the temporary tab active.
-    for (let i = 0; i < 6; i++) {
+    // Keep this bounded: LinkedIn's feed is infinite and can change on each
+    // visit, but examining more screens avoids requiring manual scrolling.
+    for (let i = 0; i < 20; i++) {
       await capture();
       if (document.visibilityState === 'visible') break;
       const main = document.querySelector('main');

@@ -43,9 +43,11 @@
       const source = root.SourceUtils.parseSource(post.authorUrl);
       let url;
       try { url = new URL(post.url); } catch { throw new Error('Invalid post URL.'); }
-      if (!source || url.protocol !== 'https:' || !['linkedin.com', 'www.linkedin.com'].includes(url.hostname) || url.username || url.password || url.port || !(/^\/(feed\/update|posts)\//i.test(url.pathname))) throw new Error('Invalid LinkedIn post.');
+      const localMarker = url.hostname === 'www.linkedin.com' && url.pathname === '/feed/' && !url.search && /^#local-[0-9a-f]{16}$/i.test(url.hash);
+      if (!source || url.protocol !== 'https:' || !['linkedin.com', 'www.linkedin.com'].includes(url.hostname) || url.username || url.password || url.port || !(localMarker || /^\/(feed\/update|posts)\//i.test(url.pathname))) throw new Error('Invalid LinkedIn post.');
       if (typeof post.text !== 'string' || post.text.length > 4000 || typeof post.author !== 'string' || post.author.length > 200 || (post.interaction != null && !['commented', 'reacted', 'reposted'].includes(post.interaction)) || (post.capturedAt != null && (typeof post.capturedAt !== 'string' || post.capturedAt.length > 64))) throw new Error('Invalid post contents.');
-      return { url: post.url, author: post.author, authorUrl: source.url, interaction: post.interaction || null, sourceActivity: Boolean(post.sourceActivity), text: post.text, ...(post.capturedAt ? { capturedAt: post.capturedAt } : {}) };
+      if (post.publishedAtApprox != null && (!Number.isSafeInteger(post.publishedAtApprox) || post.publishedAtApprox < 0)) throw new Error('Invalid publication date.');
+      return { url: post.url, author: post.author, authorUrl: source.url, interaction: post.interaction || null, sourceActivity: Boolean(post.sourceActivity), text: post.text, ...(post.capturedAt ? { capturedAt: post.capturedAt } : {}), ...(post.publishedAtApprox == null ? {} : { publishedAtApprox: post.publishedAtApprox }) };
     });
   }
   function validateReadKeys(input, posts) {

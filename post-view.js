@@ -2,6 +2,7 @@
   function key(post) { return JSON.stringify(post.interaction ? [post.authorUrl, post.url, post.interaction] : [post.authorUrl, post.url]); }
   function identity(post) {
     const raw = typeof post.url === 'string' ? post.url : '';
+    if (root.PostDate.isLocal(post)) return raw;
     const match = raw.match(/(?:urn:li:(activity|share|ugcPost):|[-_/](activity|share|ugcPost)-)(\d{19})(?!\d)/i);
     if (match) return `${(match[1] || match[2]).toLowerCase()}:${match[3]}`;
     try { const url = new URL(raw); url.search = ''; url.hash = ''; return url.href.replace(/\/$/, ''); }

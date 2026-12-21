@@ -4,6 +4,7 @@ const PERIODIC = 'linkedin-periodic';
 const TIMEOUT = 'linkedin-scan-timeout';
 const INTERVAL_MINUTES = 60;
 const TIMEOUT_MINUTES = 0.5;
+const HOME_SCAN_TIMEOUT_MINUTES = 2;
 let starting = false;
 
 async function setStatus(message) {
@@ -79,6 +80,10 @@ async function pageReady(tabId) {
   if (job.pending.kind !== 'home') { await finishPending(tabId, true); return; }
   if (job.pending.homeScanStarted) return;
   await api.storage.local.set({ scanJob: { ...job, pending: { ...job.pending, homeScanStarted: true } } });
+  // The home feed needs more time than a single profile page: it scrolls in
+  // the background to discover interactions across several screens.
+  await api.alarms.create(TIMEOUT, { delayInMinutes: HOME_SCAN_TIMEOUT_MINUTES });
+  await setStatus('Checking the LinkedIn home feed for followed interactions.');
   try { await api.tabs.sendMessage(tabId, { type: 'SCAN_HOME_START' }); }
   catch { await finishPending(tabId, false); }
 }

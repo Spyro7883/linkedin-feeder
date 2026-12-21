@@ -11,6 +11,7 @@ function fixture(people) {
   const closed = [];
   const shown = [];
   const messages = [];
+  const alarms = [];
   let canHide = false;
   let nextId = 1;
   const event = name => ({ addListener: fn => { listeners[name] = fn; } });
@@ -19,7 +20,7 @@ function fixture(people) {
       async get(keys) { const result = {}; for (const key of (Array.isArray(keys) ? keys : [keys])) result[key] = data[key]; return result; },
       async set(value) { Object.assign(data, structuredClone(value)); }
     } },
-    alarms: { async clear() {}, async create() {}, async get() { return null; }, onAlarm: event('alarm') },
+    alarms: { async clear() {}, async create(name, options) { alarms.push({ name, ...options }); }, async get() { return null; }, onAlarm: event('alarm') },
     tabs: {
       async create(options) { const tab = { id: nextId++, ...options }; tabs.set(tab.id, tab); return tab; },
       async get(id) { if (!tabs.has(id)) throw Error('missing'); return tabs.get(id); },
@@ -33,7 +34,7 @@ function fixture(people) {
   };
   const code = fs.readFileSync(path.join(__dirname, '..', 'background.js'), 'utf8');
   vm.runInNewContext(code, { browser: api, console, Date, SourceUtils: require('../source.js') });
-  return { data, tabs, closed, shown, messages, listeners, enableHiding() { canHide = true; data.hideCheckTabs = true; }, async send(message, sender = {}) {
+  return { data, tabs, closed, shown, messages, alarms, listeners, enableHiding() { canHide = true; data.hideCheckTabs = true; }, async send(message, sender = {}) {
     return new Promise(resolve => {
       const asyncResponse = listeners.message(message, sender, resolve);
       if (asyncResponse !== true) resolve();
@@ -55,6 +56,7 @@ test('scans sequentially, closes only inactive tabs, and completes', async () =>
   await f.send({ type: 'SCAN_PAGE_READY' }, { tab: { id: 3 } }); await f.flush();
   assert.equal(f.tabs.has(3), true);
   assert.deepEqual(f.messages, [{ id: 3, type: 'SCAN_HOME_START' }]);
+  assert.ok(f.alarms.some(alarm => alarm.name === 'linkedin-scan-timeout' && alarm.delayInMinutes === 2));
   await f.send({ type: 'SCAN_HOME_COMPLETE' }, { tab: { id: 3 } }); await f.flush();
   assert.equal(f.data.scanJob.running, false); assert.equal(f.data.scanJob.checked, 3);
 });

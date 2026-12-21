@@ -86,6 +86,10 @@ function readableDate(timestamp) {
   if (timestamp === null) return 'Publication date unavailable';
   return `Approximately ${new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(timestamp))}`;
 }
+function itemDate(group) {
+  if (group.timestamp !== null) return readableDate(group.timestamp);
+  return 'Publication date unavailable';
+}
 function interactionLabel(post, name) {
   if (post.interaction === 'commented') return `${name} commented on a post`;
   if (post.interaction === 'reacted') return `${name} reacted to a post`;
@@ -115,11 +119,11 @@ async function render() {
   let lastDay = null;
   for (const group of items) {
     const { post, timestamp } = group;
-    const date = timestamp === null ? null : new Date(timestamp);
+    const date = timestamp !== null ? new Date(timestamp) : null;
     const day = date ? `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}` : 'unknown';
     if (day !== lastDay) {
       const dayLabel = document.createElement('h2'); dayLabel.className = 'sf-day';
-      dayLabel.textContent = date ? dateFormatter.format(date) : 'Date unavailable'; list.append(dayLabel); lastDay = day;
+      dayLabel.textContent = date ? dateFormatter.format(date) : 'Publication date unavailable'; list.append(dayLabel); lastDay = day;
     }
     const key = group.id; const isRead = PostView.isRead(group, readKeys);
     const item = document.createElement('button'); item.type = 'button'; item.className = 'sf-item';
@@ -129,7 +133,7 @@ async function render() {
     preview.textContent = (post.text || '').trim().replace(/\s+/g, ' ').slice(0, 170) || 'LinkedIn post';
     const meta = document.createElement('span'); meta.className = 'sf-item-meta';
     const labels = [...new Set(group.members.map(p => interactionLabel(p, names.get(p.authorUrl) || p.author)))];
-    meta.textContent = `${labels.join(' · ')} · ${readableDate(timestamp)}`;
+    meta.textContent = `${labels.join(' · ')} · ${itemDate(group)}`;
     const dot = document.createElement('span'); dot.className = 'sf-dot'; dot.hidden = isRead;
     dot.setAttribute('aria-label', 'Unread');
     item.append(preview, meta, dot);
@@ -142,11 +146,13 @@ async function render() {
   const { post, timestamp } = selected;
   const article = document.createElement('article'); article.className = 'sf-full-post';
   const source = document.createElement('h1'); source.textContent = [...new Set(selected.members.map(p => interactionLabel(p, names.get(p.authorUrl) || p.author)))].join(' · ');
-  const meta = document.createElement('p'); meta.className = 'sf-full-meta'; meta.textContent = readableDate(timestamp);
-  meta.title = 'Estimated from the LinkedIn activity ID; reposts may have a different timestamp.';
+  const meta = document.createElement('p'); meta.className = 'sf-full-meta'; meta.textContent = itemDate(selected);
+  meta.title = timestamp === null ? 'The publication date is unavailable.' : 'Estimated from LinkedIn information; relative dates and reposts may be imprecise.';
   const content = document.createElement('p'); content.className = 'sf-content'; content.textContent = post.text;
   const actions = document.createElement('div'); actions.className = 'sf-actions';
-  const link = document.createElement('a'); link.href = post.url; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = 'Open on LinkedIn';
+  const link = document.createElement(PostDate.isLocal(post) ? 'span' : 'a');
+  if (PostDate.isLocal(post)) link.textContent = 'Original post link unavailable';
+  else { link.href = post.url; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = 'Open on LinkedIn'; }
   const mark = document.createElement('button'); mark.type = 'button'; mark.textContent = PostView.isRead(selected, readKeys) ? 'Mark unread' : 'Mark read';
   mark.onclick = async () => { await setRead(selected, !PostView.isRead(selected, readKeys)); await render(); };
   const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = 'Remove';

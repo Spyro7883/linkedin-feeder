@@ -56,6 +56,18 @@ test('finds a post ID in an explicit commentary component when no direct link is
   assert.equal(vm.runInContext('postURL(card)', context), 'https://www.linkedin.com/feed/update/urn:li:ugcPost:7258046469734400000/');
 });
 
+test('finds a share ID and an approximate relative date in metadata', () => {
+  const body = {};
+  const header = { innerText: '7h · Edited', contains: () => false, compareDocumentPosition: () => 4 };
+  const component = { getAttribute: () => 'translatable-commentary-FeTranslationUrn(contentUrnShareUrn=ContentUrnShareUrn(shareUrn=ShareUrn(shareId=7258046469734400000)))' };
+  const card = { getAttribute: () => null, querySelectorAll: selector => selector === 'p' ? [header] : [], querySelector: () => component };
+  const context = { SourceUtils, Interactions, URL, Date, card, body, chrome: { runtime: { onMessage: { addListener() {} } } }, location: { href: 'https://www.linkedin.com/feed/', pathname: '/feed/' }, document: { documentElement: {} }, MutationObserver: class { observe() {} }, setTimeout() { return 1; }, clearTimeout() {} };
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'linkedin.js'), 'utf8'), context);
+  assert.equal(vm.runInContext('postURL(card)', context), 'https://www.linkedin.com/feed/update/urn:li:share:7258046469734400000/');
+  assert.equal(vm.runInContext('relativePostDate(card, body, 100000000)', context), 100000000 - 7 * 60 * 60000);
+});
+
 test('starts a background feed scan even if initial cards have no post URL', async () => {
   const messages = [];
   const body = { innerText: 'A visible post' };
@@ -70,6 +82,97 @@ test('starts a background feed scan even if initial cards have no post URL', asy
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'linkedin.js'), 'utf8'), context);
   await vm.runInContext('capture()', context);
   assert.deepEqual(messages, ['SCAN_PAGE_READY']);
+});
+
+test('saves a recognized reaction without inventing a post link', async () => {
+  const person = { name: 'Example', url: 'https://www.linkedin.com/in/example/' };
+  const data = { people: [person], posts: [] };
+  const body = { innerText: 'A sufficiently long example of a post without an identifier.' };
+  const card = { querySelector: selector => selector.includes('expandable-text-box') ? body : null, getAttribute: () => null, querySelectorAll: () => [] };
+  const context = {
+    SourceUtils, Interactions: { detect: () => ({ person, type: 'reacted' }) }, URL, Date,
+    chrome: { storage: { local: { async get() { return data; }, async set(value) { Object.assign(data, value); } } }, runtime: { onMessage: { addListener() {} }, async sendMessage() {} } },
+    location: { href: 'https://www.linkedin.com/feed/', pathname: '/feed/' },
+    document: { documentElement: {}, querySelectorAll: () => [card] }, MutationObserver: class { observe() {} }, setTimeout() { return 1; }, clearTimeout() {}
+  };
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'linkedin.js'), 'utf8'), context);
+  await vm.runInContext('capture()', context);
+  await vm.runInContext('capture()', context);
+  assert.equal(data.posts.length, 1);
+  assert.equal(data.posts[0].interaction, 'reacted');
+  assert.match(data.posts[0].url, /^https:\/\/www\.linkedin\.com\/feed\/#local-[0-9a-f]{16}$/);
+  const backup = require('../backup.js');
+  assert.equal(backup.parseFull(JSON.stringify(backup.createFull(data))).posts.length, 1);
+});
+
+test('saves a followed author post even when the feed card has no post ID', async () => {
+  const person = { name: 'Example', url: 'https://www.linkedin.com/in/example/' };
+  const data = { people: [person], posts: [] };
+  const body = { innerText: 'A sufficiently long example of an original post.' };
+  const actor = { querySelector: () => ({ href: person.url }) };
+  const card = {
+    querySelector(selector) {
+      if (selector.includes('expandable-text-box')) return body;
+      if (selector.includes('update-components-actor')) return actor;
+      return null;
+    },
+    getAttribute: () => null,
+    querySelectorAll: () => []
+  };
+  const context = {
+    SourceUtils, Interactions: { detect: () => null }, URL, Date,
+    chrome: { storage: { local: { async get() { return data; }, async set(value) { Object.assign(data, value); } } }, runtime: { onMessage: { addListener() {} }, async sendMessage() {} } },
+    location: { href: 'https://www.linkedin.com/feed/', pathname: '/feed/' },
+    document: { documentElement: {}, querySelectorAll: () => [card] }, MutationObserver: class { observe() {} }, setTimeout() { return 1; }, clearTimeout() {}
+  };
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'linkedin.js'), 'utf8'), context);
+  await vm.runInContext('capture()', context);
+  assert.equal(data.posts.length, 1);
+  assert.equal(data.posts[0].authorUrl, person.url);
+  assert.match(data.posts[0].url, /^https:\/\/www\.linkedin\.com\/feed\/#local-[0-9a-f]{16}$/);
+});
+
+test('enriches a previously linkless reaction and keeps its read state', async () => {
+  const person = { name: 'Example', url: 'https://www.linkedin.com/in/example/' };
+  const data = { people: [person], posts: [], readKeys: {} };
+  const body = { innerText: 'A sufficiently long example of a post without an identifier.' };
+  const header = { innerText: '7h · Edited', contains: () => false, compareDocumentPosition: () => 4 };
+  let link = '';
+  const card = { querySelector: selector => selector.includes('expandable-text-box') ? body : null, getAttribute: () => null, querySelectorAll: selector => selector === 'p' ? [header] : selector === 'a[href]' && link ? [{ href: link }] : [] };
+  const context = { SourceUtils, Interactions: { detect: () => ({ person, type: 'reacted' }) }, URL, Date, chrome: { storage: { local: { async get() { return data; }, async set(value) { Object.assign(data, value); } } }, runtime: { onMessage: { addListener() {} }, async sendMessage() {} } }, location: { href: 'https://www.linkedin.com/feed/', pathname: '/feed/' }, document: { documentElement: {}, querySelectorAll: () => [card] }, MutationObserver: class { observe() {} }, setTimeout() { return 1; }, clearTimeout() {} };
+  vm.createContext(context); vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'linkedin.js'), 'utf8'), context);
+  await vm.runInContext('capture()', context);
+  const oldKey = JSON.stringify([person.url, data.posts[0].url, 'reacted']);
+  data.readKeys[oldKey] = true;
+  link = 'https://www.linkedin.com/feed/update/urn:li:share:7258046469734400000/';
+  await vm.runInContext('capture()', context);
+  assert.equal(data.posts.length, 1);
+  assert.equal(data.posts[0].url, link);
+  assert.equal(data.readKeys[JSON.stringify([person.url, link, 'reacted'])], true);
+  assert.equal(data.readKeys[oldKey], undefined);
+  assert.equal(typeof data.posts[0].publishedAtApprox, 'number');
+});
+
+test('fills in the date of an already saved reaction when the same card reappears', async () => {
+  const person = { name: 'Example', url: 'https://www.linkedin.com/in/example/' };
+  const data = { people: [person], posts: [], readKeys: {} };
+  const body = { innerText: 'A sufficiently long example of a post without an identifier.' };
+  let showDate = false;
+  const header = { innerText: '7h· Edited', contains: () => false, compareDocumentPosition: () => 4 };
+  const card = { querySelector: selector => selector.includes('expandable-text-box') ? body : null, getAttribute: () => null, querySelectorAll: selector => selector === 'p' && showDate ? [header] : [] };
+  const context = { SourceUtils, Interactions: { detect: () => ({ person, type: 'reacted' }) }, URL, Date, chrome: { storage: { local: { async get() { return data; }, async set(value) { Object.assign(data, value); } } }, runtime: { onMessage: { addListener() {} }, async sendMessage() {} } }, location: { href: 'https://www.linkedin.com/feed/', pathname: '/feed/' }, document: { documentElement: {}, querySelectorAll: () => [card] }, MutationObserver: class { observe() {} }, setTimeout() { return 1; }, clearTimeout() {} };
+  vm.createContext(context); vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'linkedin.js'), 'utf8'), context);
+  await vm.runInContext('capture()', context);
+  const key = JSON.stringify([person.url, data.posts[0].url, 'reacted']);
+  data.readKeys[key] = true;
+  assert.equal(data.posts[0].publishedAtApprox, undefined);
+  showDate = true;
+  await vm.runInContext('capture()', context);
+  assert.equal(data.posts.length, 1);
+  assert.ok(Math.abs(data.posts[0].publishedAtApprox - (Date.now() - 7 * 60 * 60000)) < 1000);
+  assert.equal(data.readKeys[key], true);
 });
 
 test('scans several screens only in a background home-feed tab', async () => {
@@ -92,8 +195,8 @@ test('scans several screens only in a background home-feed tab', async () => {
   context.countCapture = () => { captures++; };
   vm.runInContext('capture = async () => countCapture()', context);
   await vm.runInContext('scanHome()', context);
-  assert.equal(scrolls, 6);
-  assert.equal(captures, 7);
+  assert.equal(scrolls, 20);
+  assert.equal(captures, 21);
   assert.deepEqual(messages, ['SCAN_HOME_COMPLETE']);
 });
 
