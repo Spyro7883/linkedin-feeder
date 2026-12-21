@@ -134,9 +134,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     sendResponse({ ok: true });
     return;
   }
-  if (message?.type !== 'INSPECT_INTERACTION') return;
-  chrome.storage.local.get('people').then(({ people = [] }) => {
-    sendResponse(InteractionDiagnostic.inspect(document, people, postURL));
+  if (message?.type !== 'INSPECT_INTERACTION' && message?.type !== 'INSPECT_POST') return;
+  chrome.storage.local.get(['people', 'posts']).then(({ people = [], posts = [] }) => {
+    sendResponse(message.type === 'INSPECT_POST'
+      ? InteractionDiagnostic.inspectPost(document, people, posts, postURL, location)
+      : InteractionDiagnostic.inspect(document, people, postURL));
   }, error => sendResponse({ error: String(error.message || error) }));
   return true;
 });

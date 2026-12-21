@@ -52,6 +52,8 @@ In Firefox, the extension requests `tabHide` when it is loaded. Allow that permi
 
 To troubleshoot a missing reaction or comment, open the LinkedIn feed with an example visible and select **Export interaction diagnostic** in the extension menu. The downloaded JSON contains element structure, counts, and boolean checks; it does not contain names, profile links, post text, or comments. It remains on the device unless you choose to share it.
 
+For a missing regular post, bring it into view and use **Export visible post diagnostic**. It checks source matching, post identifier recognition, whether a matching record is saved, and whether it appears in the latest 50. It exports boolean values and counts, not the contents of the post or profile.
+
 ## Tests
 
 Run the background-check tests with Node.js:
