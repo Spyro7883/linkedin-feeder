@@ -10,6 +10,7 @@ function fixture(people) {
   const tabs = new Map();
   const closed = [];
   const shown = [];
+  const messages = [];
   let canHide = false;
   let nextId = 1;
   const event = name => ({ addListener: fn => { listeners[name] = fn; } });
@@ -24,14 +25,15 @@ function fixture(people) {
       async get(id) { if (!tabs.has(id)) throw Error('missing'); return tabs.get(id); },
       async remove(id) { tabs.delete(id); closed.push(id); },
       async hide(id) { tabs.get(id).hidden = true; return [id]; },
-      async show(id) { tabs.get(id).hidden = false; shown.push(id); return [id]; }
+      async show(id) { tabs.get(id).hidden = false; shown.push(id); return [id]; },
+      async sendMessage(id, message) { messages.push({ id, type: message.type }); return { ok: true }; }
     },
     permissions: { async contains() { return canHide; } },
     runtime: { onMessage: event('message'), onInstalled: event('install'), onStartup: event('startup') }
   };
   const code = fs.readFileSync(path.join(__dirname, '..', 'background.js'), 'utf8');
   vm.runInNewContext(code, { browser: api, console, Date, SourceUtils: require('../source.js') });
-  return { data, tabs, closed, shown, listeners, enableHiding() { canHide = true; data.hideCheckTabs = true; }, async send(message, sender = {}) {
+  return { data, tabs, closed, shown, messages, listeners, enableHiding() { canHide = true; data.hideCheckTabs = true; }, async send(message, sender = {}) {
     return new Promise(resolve => {
       const asyncResponse = listeners.message(message, sender, resolve);
       if (asyncResponse !== true) resolve();
@@ -49,15 +51,22 @@ test('scans sequentially, closes only inactive tabs, and completes', async () =>
   f.tabs.get(2).active = true;
   await f.send({ type: 'SCAN_PAGE_READY' }, { tab: { id: 2 } }); await f.flush();
   assert.deepEqual(f.closed, [1]); assert.equal(f.tabs.has(2), true);
-  assert.equal(f.data.scanJob.running, false); assert.equal(f.data.scanJob.checked, 2);
+  assert.equal(f.tabs.get(3).url, 'https://www.linkedin.com/feed/');
+  await f.send({ type: 'SCAN_PAGE_READY' }, { tab: { id: 3 } }); await f.flush();
+  assert.equal(f.tabs.has(3), true);
+  assert.deepEqual(f.messages, [{ id: 3, type: 'SCAN_HOME_START' }]);
+  await f.send({ type: 'SCAN_HOME_COMPLETE' }, { tab: { id: 3 } }); await f.flush();
+  assert.equal(f.data.scanJob.running, false); assert.equal(f.data.scanJob.checked, 3);
 });
 
 test('timeout closes the extension-created tab and reports failure', async () => {
   const f = fixture([{ name: 'A', url: 'https://www.linkedin.com/in/a/' }]);
   await f.send({ type: 'SCAN_NOW' });
   f.listeners.alarm({ name: 'linkedin-scan-timeout' }); await f.flush();
-  assert.equal(f.data.scanJob.running, false); assert.equal(f.data.scanJob.failed, 1);
+  assert.equal(f.data.scanJob.failed, 1);
   assert.deepEqual(f.closed, [1]);
+  f.listeners.alarm({ name: 'linkedin-scan-timeout' }); await f.flush();
+  assert.equal(f.data.scanJob.running, false); assert.equal(f.data.scanJob.failed, 2);
 });
 
 test('empty list does not open tabs', async () => {

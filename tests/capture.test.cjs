@@ -4,6 +4,7 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
 const SourceUtils = require('../source.js');
+const Interactions = require('../interactions.js');
 
 test('captures a group post even if the same post is saved under a person', async () => {
   const group = 'https://www.linkedin.com/groups/123/';
@@ -24,10 +25,10 @@ test('captures a group post even if the same post is saved under a person', asyn
       async get(keys) { const result = {}; for (const key of (Array.isArray(keys) ? keys : [keys])) result[key] = data[key]; return result; },
       async set(value) { Object.assign(data, structuredClone(value)); }
     } },
-    runtime: { async sendMessage(message) { if (message.type === 'SCAN_PAGE_READY') ready = true; } }
+    runtime: { onMessage: { addListener() {} }, async sendMessage(message) { if (message.type === 'SCAN_PAGE_READY') ready = true; } }
   };
   const context = {
-    chrome, SourceUtils, URL, Date,
+    chrome, SourceUtils, Interactions, URL, Date,
     location: { href: group, pathname: '/groups/123/' },
     document: { title: 'Example Group | LinkedIn', documentElement: {}, querySelectorAll: () => [card] },
     MutationObserver: class { observe() {} }, setTimeout() { return 1; }, clearTimeout() {}
@@ -40,4 +41,75 @@ test('captures a group post even if the same post is saved under a person', asyn
   assert.equal(data.posts[0].authorUrl, group);
   assert.equal(data.posts[0].sourceActivity, true);
   assert.equal(ready, true);
+});
+
+test('finds a post ID in an explicit commentary component when no direct link is present', () => {
+  const component = { getAttribute: () => 'translatable-commentary-FeTranslationUrn(userGeneratedContentId=7258046469734400000)' };
+  const card = { getAttribute: () => null, querySelectorAll: () => [], querySelector: () => component };
+  const context = {
+    SourceUtils, Interactions, URL, Date, card,
+    chrome: { runtime: { onMessage: { addListener() {} } } }, location: { href: 'https://www.linkedin.com/feed/', pathname: '/feed/' },
+    document: { documentElement: {} }, MutationObserver: class { observe() {} }, setTimeout() { return 1; }, clearTimeout() {}
+  };
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'linkedin.js'), 'utf8'), context);
+  assert.equal(vm.runInContext('postURL(card)', context), 'https://www.linkedin.com/feed/update/urn:li:ugcPost:7258046469734400000/');
+});
+
+test('starts a background feed scan even if initial cards have no post URL', async () => {
+  const messages = [];
+  const body = { innerText: 'A visible post' };
+  const card = { querySelector: selector => selector.includes('expandable-text-box') ? body : null, getAttribute: () => null, querySelectorAll: () => [] };
+  const context = {
+    SourceUtils, Interactions, URL, Date,
+    chrome: { storage: { local: { async get() { return { people: [], posts: [] }; }, async set() {} } }, runtime: { onMessage: { addListener() {} }, async sendMessage(message) { messages.push(message.type); } } },
+    location: { href: 'https://www.linkedin.com/feed/', pathname: '/feed/' },
+    document: { documentElement: {}, querySelectorAll: () => [card] }, MutationObserver: class { observe() {} }, setTimeout() { return 1; }, clearTimeout() {}
+  };
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'linkedin.js'), 'utf8'), context);
+  await vm.runInContext('capture()', context);
+  assert.deepEqual(messages, ['SCAN_PAGE_READY']);
+});
+
+test('scans several screens only in a background home-feed tab', async () => {
+  let captures = 0;
+  let scrolls = 0;
+  const messages = [];
+  const context = {
+    SourceUtils, Interactions, URL, Date,
+    chrome: { runtime: { onMessage: { addListener() {} }, async sendMessage(message) { messages.push(message.type); } } },
+    location: { href: 'https://www.linkedin.com/feed/', pathname: '/feed/' },
+    document: { documentElement: {}, visibilityState: 'hidden', scrollingElement: null, querySelector: () => null, querySelectorAll: () => [] },
+    window: { innerHeight: 800, scrollBy() { scrolls++; } },
+    MutationObserver: class { observe() {} }, setTimeout(fn) { if (fn.name !== '') fn(); return 1; }, clearTimeout() {}
+  };
+  // Initial schedule is deliberately left pending; scan timers resolve immediately.
+  let first = true;
+  context.setTimeout = fn => { if (first) first = false; else fn(); return 1; };
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'linkedin.js'), 'utf8'), context);
+  context.countCapture = () => { captures++; };
+  vm.runInContext('capture = async () => countCapture()', context);
+  await vm.runInContext('scanHome()', context);
+  assert.equal(scrolls, 6);
+  assert.equal(captures, 7);
+  assert.deepEqual(messages, ['SCAN_HOME_COMPLETE']);
+});
+
+test('does not scroll the checking tab if the user activates it', async () => {
+  let scrolls = 0;
+  const context = {
+    SourceUtils, Interactions, URL, Date,
+    chrome: { runtime: { onMessage: { addListener() {} }, async sendMessage() {} } },
+    location: { href: 'https://www.linkedin.com/feed/', pathname: '/feed/' },
+    document: { documentElement: {}, visibilityState: 'visible' },
+    window: { scrollBy() { scrolls++; } },
+    MutationObserver: class { observe() {} }, setTimeout() { return 1; }, clearTimeout() {}
+  };
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'linkedin.js'), 'utf8'), context);
+  vm.runInContext('capture = async () => {}', context);
+  await vm.runInContext('scanHome()', context);
+  assert.equal(scrolls, 0);
 });

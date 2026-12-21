@@ -35,7 +35,10 @@ test('sidebar opens a reading pane, marks a post read, and retains state when re
   const body = new Element('body'); const sidebar = new Element('aside'); body.append(sidebar);
   const data = {
     people: [{ url: 'https://www.linkedin.com/in/example/', name: 'Example' }],
-    posts: [{ authorUrl: 'https://www.linkedin.com/in/example/', author: 'Example', url: 'https://www.linkedin.com/feed/update/urn:li:activity:7258046469734400000/', text: 'Example post body' }]
+    posts: [
+      { authorUrl: 'https://www.linkedin.com/in/example/', author: 'Example', url: 'https://www.linkedin.com/feed/update/urn:li:activity:7258046469734400000/', text: 'Example post body' },
+      { authorUrl: 'https://www.linkedin.com/in/example/', author: 'Example', url: 'https://www.linkedin.com/feed/update/urn:li:activity:7258046469734400000/', text: 'Example post body', interaction: 'reposted' }
+    ]
   };
   const storageListeners = [];
   const chrome = { storage: { local: {
@@ -55,6 +58,7 @@ test('sidebar opens a reading pane, marks a post read, and retains state when re
   assert.equal(find(body, el => el.className === 'sf-dot').hidden, true);
   assert.equal(find(body, el => el.className === 'sf-content').textContent, 'Example post body');
   assert.equal(data.readKeys[PostView.key(data.posts[0])], true);
+  assert.equal(data.readKeys[PostView.key(data.posts[1])], true);
   nav.listeners.click(); nav.listeners.click(); await flush();
   assert.equal(find(body, el => el.className === 'sf-dot').hidden, true);
 });

@@ -38,6 +38,19 @@ document.querySelector('#scan').addEventListener('click', async () => {
   try { const result = await chrome.runtime.sendMessage({ type: 'SCAN_NOW' }); if (!result?.ok) status.textContent = result?.message || 'The check could not start.'; else status.textContent = 'Check started.'; }
   catch { status.textContent = 'Reload the extension and try again.'; }
 });
+document.querySelector('#inspect').addEventListener('click', async () => {
+  try {
+    const api = globalThis.browser || globalThis.chrome;
+    const [tab] = await api.tabs.query({ active: true, currentWindow: true });
+    if (!tab?.id) throw new Error('Open the LinkedIn feed first.');
+    const result = await api.tabs.sendMessage(tab.id, { type: 'INSPECT_INTERACTION' });
+    if (!result) throw new Error('Reload the LinkedIn page and try again.');
+    const url = URL.createObjectURL(new Blob([JSON.stringify(result, null, 2)], { type: 'application/json' }));
+    const link = document.createElement('a'); link.href = url; link.download = 'linkedin-structure-debug.json';
+    link.click(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+    status.textContent = result.error || 'Diagnostic exported.';
+  } catch (error) { status.textContent = error.message || 'Open and reload LinkedIn, then try again.'; }
+});
 document.querySelector('#auto').addEventListener('change', async event => {
   try { const result = await chrome.runtime.sendMessage({ type: 'SET_AUTO', enabled: event.target.checked }); if (!result?.ok) throw new Error(result?.message); }
   catch { status.textContent = 'Could not change the schedule.'; await render(); }

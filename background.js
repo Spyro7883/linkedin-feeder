@@ -26,7 +26,9 @@ async function startScan() {
       await setStatus('Add at least one source to check.');
       return { ok: false, message: 'Add at least one source.' };
     }
-    await api.storage.local.set({ scanJob: { running: true, queue: state.people.map(p => ({ name: p.name, url: p.url })), pending: null, checked: 0, failed: 0 } });
+    const queue = state.people.map(p => ({ name: p.name, url: p.url }));
+    if (state.people.some(p => SourceUtils.parseSource(p.url)?.kind === 'in')) queue.push({ name: 'LinkedIn home feed', url: 'https://www.linkedin.com/feed/', kind: 'home' });
+    await api.storage.local.set({ scanJob: { running: true, queue, pending: null, checked: 0, failed: 0 } });
     await openNext();
     return { ok: true };
   } finally { starting = false; }
@@ -41,12 +43,12 @@ async function openNext() {
   }
   const person = job.queue[0];
   const currentPeople = (await api.storage.local.get('people')).people || [];
-  if (!currentPeople.some(p => p.url === person.url)) {
+  if (person.kind !== 'home' && !currentPeople.some(p => p.url === person.url)) {
     await api.storage.local.set({ scanJob: { ...job, queue: job.queue.slice(1) } });
     await openNext(); return;
   }
   try {
-    const url = SourceUtils.scanURL(person.url);
+    const url = person.kind === 'home' ? person.url : SourceUtils.scanURL(person.url);
     if (!url) throw new Error('Unsupported source URL');
     const tab = await api.tabs.create({ url, active: false });
     let hidden = false;
@@ -60,7 +62,7 @@ async function openNext() {
         hideFailed = !hidden;
       } catch { hideFailed = true; }
     }
-    await api.storage.local.set({ scanJob: { ...job, queue: job.queue.slice(1), pending: { tabId: tab.id, name: person.name, url, hidden, startedAt: Date.now() } } });
+    await api.storage.local.set({ scanJob: { ...job, queue: job.queue.slice(1), pending: { tabId: tab.id, name: person.name, url, hidden, kind: person.kind || 'source', startedAt: Date.now() } } });
     const visibilityNote = hideFailed ? ' (tab could not be hidden)' : '';
     await setStatus(`Checking ${person.name} (${job.checked + 1}/${job.checked + job.queue.length})${visibilityNote}.`);
     await api.alarms.create(TIMEOUT, { delayInMinutes: TIMEOUT_MINUTES });
@@ -71,6 +73,15 @@ async function openNext() {
   }
 }
 let finishing = false;
+async function pageReady(tabId) {
+  const { scanJob: job } = await api.storage.local.get('scanJob');
+  if (!job?.running || job.pending?.tabId !== tabId) return;
+  if (job.pending.kind !== 'home') { await finishPending(tabId, true); return; }
+  if (job.pending.homeScanStarted) return;
+  await api.storage.local.set({ scanJob: { ...job, pending: { ...job.pending, homeScanStarted: true } } });
+  try { await api.tabs.sendMessage(tabId, { type: 'SCAN_HOME_START' }); }
+  catch { await finishPending(tabId, false); }
+}
 async function finishPending(tabId, success) {
   if (finishing) return;
   finishing = true;
@@ -100,6 +111,9 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   if (message?.type === 'SCAN_PAGE_READY' && sender.tab?.id != null) {
+    pageReady(sender.tab.id).catch(error => setStatus(`Error: ${String(error.message || error)}`));
+  }
+  if (message?.type === 'SCAN_HOME_COMPLETE' && sender.tab?.id != null) {
     finishPending(sender.tab.id, true).catch(error => setStatus(`Error: ${String(error.message || error)}`));
   }
 });

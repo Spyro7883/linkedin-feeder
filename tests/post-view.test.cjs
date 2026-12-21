@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { key, latest, unread } = require('../post-view.js');
+const { key, latest, isRead, unread } = require('../post-view.js');
 
 const source = 'https://www.linkedin.com/in/example/';
 const people = [{ url: source, name: 'Example' }];
@@ -23,8 +23,30 @@ test('read state is per source and post, and new items remain unread', () => {
   const first = makePost(1);
   const samePostOtherSource = { ...first, authorUrl: 'https://www.linkedin.com/groups/123/' };
   assert.notEqual(key(first), key(samePostOtherSource));
+  assert.notEqual(key(first), key({ ...first, interaction: 'commented' }));
+  assert.notEqual(key({ ...first, interaction: 'commented' }), key({ ...first, interaction: 'reacted' }));
   const items = latest([first, makePost(2)], people);
   assert.equal(unread(items), 2);
   assert.equal(unread(items, { [key(first)]: true }), 1);
   assert.equal(unread(items, { [key(first)]: true, [key(makePost(2))]: true }), 0);
+});
+
+test('merges the same post and its repost without losing sources or read status', () => {
+  const first = makePost(1);
+  const repost = { ...first, interaction: 'reposted', text: 'Post 1 with additional content' };
+  const secondSource = { ...first, authorUrl: 'https://www.linkedin.com/in/other/', interaction: 'commented' };
+  const followed = [...people, { url: secondSource.authorUrl, name: 'Other' }];
+  const items = latest([first, repost, secondSource], followed);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].members.length, 3);
+  assert.equal(items[0].post.text, repost.text);
+  assert.equal(isRead(items[0], { [key(first)]: true }), false);
+  assert.equal(isRead(items[0], { [key(first)]: true, [key(repost)]: true, [key(secondSource)]: true }), true);
+});
+
+test('groups permalink and activity URL variants by LinkedIn ID', () => {
+  const first = makePost(1);
+  const id = first.url.match(/activity:(\d+)/)[1];
+  const variant = { ...first, url: `https://www.linkedin.com/posts/example_activity-${id}-xyz/`, interaction: 'reacted' };
+  assert.equal(latest([first, variant], people).length, 1);
 });

@@ -74,15 +74,23 @@ nav.addEventListener('click', () => {
   if (!workspace.hidden) { positionWorkspace(); render(); }
 });
 
-async function setRead(post, value) {
+async function setRead(item, value) {
   const { readKeys = {} } = await chrome.storage.local.get('readKeys');
   const next = { ...readKeys };
-  if (value) next[PostView.key(post)] = true; else delete next[PostView.key(post)];
+  for (const post of item.members) {
+    if (value) next[PostView.key(post)] = true; else delete next[PostView.key(post)];
+  }
   await chrome.storage.local.set({ readKeys: next });
 }
 function readableDate(timestamp) {
   if (timestamp === null) return 'Publication date unavailable';
   return `Approximately ${new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(timestamp))}`;
+}
+function interactionLabel(post, name) {
+  if (post.interaction === 'commented') return `${name} commented on a post`;
+  if (post.interaction === 'reacted') return `${name} reacted to a post`;
+  if (post.interaction === 'reposted') return `${name} reposted a post`;
+  return post.sourceActivity ? `Activity: ${name}` : name;
 }
 function placeholder(text) {
   const p = document.createElement('p'); p.className = 'sf-placeholder'; p.textContent = text; return p;
@@ -105,45 +113,48 @@ async function render() {
   }
   const dateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
   let lastDay = null;
-  for (const { post, timestamp } of items) {
+  for (const group of items) {
+    const { post, timestamp } = group;
     const date = timestamp === null ? null : new Date(timestamp);
     const day = date ? `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}` : 'unknown';
     if (day !== lastDay) {
       const dayLabel = document.createElement('h2'); dayLabel.className = 'sf-day';
       dayLabel.textContent = date ? dateFormatter.format(date) : 'Date unavailable'; list.append(dayLabel); lastDay = day;
     }
-    const key = PostView.key(post); const isRead = Boolean(readKeys[key]);
+    const key = group.id; const isRead = PostView.isRead(group, readKeys);
     const item = document.createElement('button'); item.type = 'button'; item.className = 'sf-item';
     if (key === selectedKey) item.classList.add('sf-item-selected');
     if (!isRead) item.classList.add('sf-item-unread');
     const preview = document.createElement('span'); preview.className = 'sf-preview';
     preview.textContent = (post.text || '').trim().replace(/\s+/g, ' ').slice(0, 170) || 'LinkedIn post';
     const meta = document.createElement('span'); meta.className = 'sf-item-meta';
-    meta.textContent = `${names.get(post.authorUrl) || post.author} · ${readableDate(timestamp)}`;
+    const labels = [...new Set(group.members.map(p => interactionLabel(p, names.get(p.authorUrl) || p.author)))];
+    meta.textContent = `${labels.join(' · ')} · ${readableDate(timestamp)}`;
     const dot = document.createElement('span'); dot.className = 'sf-dot'; dot.hidden = isRead;
     dot.setAttribute('aria-label', 'Unread');
     item.append(preview, meta, dot);
-    item.onclick = async () => { selectedKey = key; await setRead(post, true); await render(); };
+    item.onclick = async () => { selectedKey = key; await setRead(group, true); await render(); };
     list.append(item);
   }
   list.scrollTop = oldScroll;
-  const selected = items.find(item => PostView.key(item.post) === selectedKey);
+  const selected = items.find(item => item.id === selectedKey);
   if (!selected) { detail.append(placeholder('Select a post to read it here.')); return; }
   const { post, timestamp } = selected;
   const article = document.createElement('article'); article.className = 'sf-full-post';
-  const source = document.createElement('h1'); source.textContent = names.get(post.authorUrl) || post.author;
+  const source = document.createElement('h1'); source.textContent = [...new Set(selected.members.map(p => interactionLabel(p, names.get(p.authorUrl) || p.author)))].join(' · ');
   const meta = document.createElement('p'); meta.className = 'sf-full-meta'; meta.textContent = readableDate(timestamp);
   meta.title = 'Estimated from the LinkedIn activity ID; reposts may have a different timestamp.';
   const content = document.createElement('p'); content.className = 'sf-content'; content.textContent = post.text;
   const actions = document.createElement('div'); actions.className = 'sf-actions';
   const link = document.createElement('a'); link.href = post.url; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = 'Open on LinkedIn';
-  const mark = document.createElement('button'); mark.type = 'button'; mark.textContent = readKeys[selectedKey] ? 'Mark unread' : 'Mark read';
-  mark.onclick = async () => { await setRead(post, !Boolean(readKeys[PostView.key(post)])); await render(); };
+  const mark = document.createElement('button'); mark.type = 'button'; mark.textContent = PostView.isRead(selected, readKeys) ? 'Mark unread' : 'Mark read';
+  mark.onclick = async () => { await setRead(selected, !PostView.isRead(selected, readKeys)); await render(); };
   const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = 'Remove';
   remove.onclick = async () => {
     const data = await chrome.storage.local.get('posts');
     selectedKey = null;
-    await chrome.storage.local.set({ posts: (data.posts || []).filter(p => PostView.key(p) !== PostView.key(post)) });
+    const memberKeys = new Set(selected.members.map(PostView.key));
+    await chrome.storage.local.set({ posts: (data.posts || []).filter(p => !memberKeys.has(PostView.key(p))) });
     await render();
   };
   actions.append(link, mark, remove); article.append(source, meta, content, actions); detail.append(article);
