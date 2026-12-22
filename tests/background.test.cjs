@@ -155,3 +155,24 @@ test('checks automatically only when 12 hours have passed', async () => {
   recent.data.lastScanAt = Date.now();
   assert.equal((await recent.send({ type: 'SCAN_NOW' })).ok, true, 'a manual check is always allowed');
 });
+
+test('resumes a check interrupted between sources or with an open tab', async () => {
+  const people = [{ name: 'A', url: 'https://www.linkedin.com/in/a/' }, { name: 'B', url: 'https://www.linkedin.com/in/b/' }];
+  const stalled = { running: true, queue: [people[1]], pending: null, checked: 1, failed: 0, activeAt: Date.now() - 6 * 60000 };
+  const triggers = [f => f.send({ type: 'SCAN_NOW' }), f => f.listeners.alarm({ name: 'linkedin-periodic' })];
+  for (const trigger of triggers) for (const pending of [null, { tabId: 77, name: 'A', kind: 'source' }]) {
+    const f = fixture(people);
+    Object.assign(f.data, { lastScanAt: Date.now() - 6 * 60000, scanJob: { ...stalled, pending } });
+    await trigger(f); await f.flush();
+    assert.equal(f.tabs.size, 1);
+    assert.equal([...f.tabs.values()][0].url, 'https://www.linkedin.com/in/b/recent-activity/all/');
+    await f.send({ type: 'SCAN_PAGE_READY' }, { tab: { id: 1 } }); await f.flush(); await f.complete(1);
+    assert.equal(f.data.scanJob.running, false);
+    assert.equal(f.data.scanJob.checked, pending ? 3 : 2);
+  }
+  const active = fixture(people);
+  Object.assign(active.data, { scanJob: { ...stalled, activeAt: Date.now() - 60000 } });
+  assert.equal((await active.send({ type: 'SCAN_NOW' })).ok, false);
+  active.listeners.alarm({ name: 'linkedin-periodic' }); await active.flush();
+  assert.equal(active.tabs.size, 0, 'a check still in progress is left alone');
+});

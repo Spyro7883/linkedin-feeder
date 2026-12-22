@@ -13,7 +13,14 @@ const SOURCE_SCAN_TIMEOUT_MINUTES = 1;
 const HOME_SCREENS = 5;
 // Keep profile, group and company checks short: only recent posts are needed.
 const SOURCE_SCREENS = 2;
+// Longer than any single step of a check, so a slower job was interrupted.
+const STALLED_MS = 5 * 60 * 1000;
 let starting = false;
+
+async function saveJob(job, extra = {}) {
+  await api.storage.local.set({ ...extra, scanJob: { ...job, activeAt: Date.now() } });
+}
+function isStalled(job) { return Math.abs(Date.now() - (job.activeAt || 0)) > STALLED_MS; }
 
 async function setStatus(message) {
   await api.storage.local.set({ scanStatus: { message, at: Date.now() } });
@@ -26,7 +33,8 @@ async function schedulePeriodic() {
   if (!(await api.alarms.get(PERIODIC))) await api.alarms.create(PERIODIC, { delayInMinutes: FIRST_DUE_CHECK_MINUTES, periodInMinutes: DUE_CHECK_MINUTES });
 }
 async function scanIfDue() {
-  const { autoEnabled = true, people = [], lastScanAt = 0 } = await api.storage.local.get(['autoEnabled', 'people', 'lastScanAt']);
+  const { autoEnabled = true, people = [], lastScanAt = 0, scanJob } = await api.storage.local.get(['autoEnabled', 'people', 'lastScanAt', 'scanJob']);
+  if (scanJob?.running) { if (isStalled(scanJob)) await startScan(); return; }
   const elapsed = Date.now() - lastScanAt;
   // A time in the future means the clock changed; do not wait for it.
   if (!autoEnabled || !people.length || (elapsed >= 0 && elapsed < SCAN_INTERVAL_MS)) return;
@@ -37,14 +45,20 @@ async function startScan() {
   starting = true;
   try {
     const state = await api.storage.local.get(['people', 'scanJob']);
-    if (state.scanJob?.running) return { ok: false, message: 'A check is already in progress.' };
+    if (state.scanJob?.running) {
+      if (!isStalled(state.scanJob)) return { ok: false, message: 'A check is already in progress.' };
+      // The browser stopped the background page mid-check: continue the queue.
+      if (state.scanJob.pending) await finishPending(state.scanJob.pending.tabId, false);
+      else await openNext();
+      return { ok: true };
+    }
     if (!(state.people || []).length) {
       await setStatus('Add at least one source to check.');
       return { ok: false, message: 'Add at least one source.' };
     }
     const queue = state.people.map(p => ({ name: p.name, url: p.url }));
     if (state.people.some(p => SourceUtils.parseSource(p.url)?.kind === 'in')) queue.push({ name: 'LinkedIn home feed', url: 'https://www.linkedin.com/feed/', kind: 'home' });
-    await api.storage.local.set({ lastScanAt: Date.now(), scanJob: { running: true, queue, pending: null, checked: 0, failed: 0 } });
+    await saveJob({ running: true, queue, pending: null, checked: 0, failed: 0 }, { lastScanAt: Date.now() });
     await openNext();
     return { ok: true };
   } finally { starting = false; }
@@ -60,7 +74,7 @@ async function openNext() {
   const person = job.queue[0];
   const currentPeople = (await api.storage.local.get('people')).people || [];
   if (person.kind !== 'home' && !currentPeople.some(p => p.url === person.url)) {
-    await api.storage.local.set({ scanJob: { ...job, queue: job.queue.slice(1) } });
+    await saveJob({ ...job, queue: job.queue.slice(1) });
     await openNext(); return;
   }
   try {
@@ -78,12 +92,12 @@ async function openNext() {
         hideFailed = !hidden;
       } catch { hideFailed = true; }
     }
-    await api.storage.local.set({ scanTabSelected: null, scanJob: { ...job, queue: job.queue.slice(1), pending: { tabId: tab.id, name: person.name, url, hidden, kind: person.kind || 'source', startedAt: Date.now() } } });
+    await saveJob({ ...job, queue: job.queue.slice(1), pending: { tabId: tab.id, name: person.name, url, hidden, kind: person.kind || 'source', startedAt: Date.now() } }, { scanTabSelected: null });
     const visibilityNote = hideFailed ? ' (tab could not be hidden)' : '';
     await setStatus(`Checking ${person.name} (${job.checked + 1}/${job.checked + job.queue.length})${visibilityNote}.`);
     await api.alarms.create(TIMEOUT, { delayInMinutes: TIMEOUT_MINUTES });
   } catch (error) {
-    await api.storage.local.set({ scanJob: { ...job, queue: job.queue.slice(1), checked: job.checked + 1, failed: job.failed + 1 } });
+    await saveJob({ ...job, queue: job.queue.slice(1), checked: job.checked + 1, failed: job.failed + 1 });
     await setStatus(`Could not open source: ${String(error.message || error).slice(0, 120)}`);
     await openNext();
   }
@@ -94,7 +108,7 @@ async function pageReady(tabId) {
   if (!job?.running || job.pending?.tabId !== tabId) return;
   if (job.pending.scrollStarted) return;
   const home = job.pending.kind === 'home';
-  await api.storage.local.set({ scanJob: { ...job, pending: { ...job.pending, scrollStarted: true } } });
+  await saveJob({ ...job, pending: { ...job.pending, scrollStarted: true } });
   // The first posts are visible. Scroll in the background to load more before
   // closing the tab; the home feed needs more screens and time than a source.
   await api.alarms.create(TIMEOUT, { delayInMinutes: home ? HOME_SCAN_TIMEOUT_MINUTES : SOURCE_SCAN_TIMEOUT_MINUTES });
@@ -119,7 +133,7 @@ async function finishPending(tabId, success) {
       if (!tab.active && !userUnhidTab && scanTabSelected !== tabId) await api.tabs.remove(tabId);
       else if (tab.hidden && api.tabs.show) await api.tabs.show(tabId);
     } catch { /* The tab was already closed. */ }
-    await api.storage.local.set({ scanJob: { ...job, pending: null, checked: job.checked + 1, failed: job.failed + (success ? 0 : 1) } });
+    await saveJob({ ...job, pending: null, checked: job.checked + 1, failed: job.failed + (success ? 0 : 1) });
   } finally { finishing = false; }
   await openNext();
 }

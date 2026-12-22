@@ -87,15 +87,16 @@
     const seen = new Set(currentPosts.map(postKey));
     const addedPosts = [];
     for (const post of incomingPosts) if (!seen.has(postKey(post))) { seen.add(postKey(post)); addedPosts.push(post); }
-    const posts = [...currentPosts, ...addedPosts].slice(0, 500);
+    const posts = root.PostView.keepNewest([...currentPosts, ...addedPosts]);
     // Existing posts retain their current read/unread state, including unread.
     const readKeys = validateReadKeys(current.readKeys || {}, currentPosts);
     Object.assign(readKeys, validateReadKeys(incoming.readKeys, addedPosts));
-    return { people: sourceResult.sources, posts, readKeys: validateReadKeys(readKeys, posts), lastScanAt: Math.max(validScanTime(current.lastScanAt), validScanTime(incoming.lastScanAt)), addedSources: sourceResult.added, addedPosts: posts.length - currentPosts.length };
+    return { people: sourceResult.sources, posts, readKeys: validateReadKeys(readKeys, posts), lastScanAt: Math.max(validScanTime(current.lastScanAt), validScanTime(incoming.lastScanAt)), addedSources: sourceResult.added, addedPosts: addedPosts.filter(post => posts.includes(post)).length };
   }
   const utils = { create, parse, merge, createFull, parseFull, mergeFull, MAX_BACKUP_SIZE };
   if (typeof module !== 'undefined' && module.exports) {
     root.SourceUtils = root.SourceUtils || require('./source.js');
+    root.PostView = root.PostView || require('./post-view.js');
     module.exports = utils;
   }
   root.SourceBackup = utils;

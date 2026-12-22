@@ -56,3 +56,14 @@ test('restores the latest check time and accepts backups without one', () => {
   assert.equal(restore({}, undefined), 0);
   assert.equal(restore({}, now + 1e9), 0);
 });
+
+test('importing into a full list keeps the newest posts', () => {
+  const post = i => ({ author: 'Example', authorUrl: original[0].url, url: `https://www.linkedin.com/feed/update/urn:li:activity:${BigInt(Date.UTC(2025, 0, 1) + i * 60000) << 22n}/`, text: `Post ${i}` });
+  const current = Array.from({ length: 500 }, (_, i) => post(i + 1));
+  const incoming = Backup.parseFull(JSON.stringify(Backup.createFull({ people: original, posts: [post(0), post(501)] })));
+  const merged = Backup.mergeFull({ people: original, posts: current }, incoming);
+  assert.equal(merged.posts.length, 500);
+  assert.equal(merged.addedPosts, 1);
+  assert.equal(merged.posts.some(item => item.text === 'Post 501'), true);
+  assert.equal(merged.posts.some(item => ['Post 0', 'Post 1'].includes(item.text)), false);
+});

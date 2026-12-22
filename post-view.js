@@ -30,6 +30,15 @@
     const [short, long] = a.length <= b.length ? [a, b] : [b, a];
     return short.length >= 20 && (short === long || (short.length >= 60 && long.startsWith(short)));
   }
+  // Drop the oldest posts when storage is full, whatever order they were found
+  // in. Without a publication date, use the time the post was saved.
+  function keepNewest(posts, limit = 500) {
+    if (posts.length <= limit) return posts;
+    const age = post => root.PostDate.estimate(post) ?? (Date.parse(post.capturedAt) || 0);
+    const kept = new Set(posts.map((post, index) => ({ index, time: age(post) }))
+      .sort((a, b) => b.time - a.time || a.index - b.index).slice(0, limit).map(item => item.index));
+    return posts.filter((_, index) => kept.has(index));
+  }
   function latest(posts, people, limit = 50) {
     const active = new Set(people.map(person => person.url));
     const grouped = new Map();
@@ -57,7 +66,7 @@
   function unread(items, readKeys = {}) {
     return items.reduce((count, item) => count + (isRead(item, readKeys) ? 0 : 1), 0);
   }
-  const utils = { key, identity, latest, isRead, unread, cleanText, sameText };
+  const utils = { key, identity, latest, isRead, unread, cleanText, sameText, keepNewest };
   if (typeof module !== 'undefined' && module.exports) {
     root.PostDate = root.PostDate || require('./post-date.js');
     module.exports = utils;

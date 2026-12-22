@@ -86,7 +86,6 @@ async function capture() {
     const added = [];
     const updatedPosts = [...posts];
     const migratedKeys = [];
-    let updated = false;
     const cards = document.querySelectorAll('article, .feed-shared-update-v2, [data-urn*="urn:li:activity"], [data-urn*="urn:li:ugcPost"], [data-id*="urn:li:activity"], [data-test-id="main-feed-activity-card"], main [role="listitem"]');
     const parsedPage = pageSource();
     let activityProfile = parsedPage ? people.find(p => p.url === parsedPage.url) : null;
@@ -130,7 +129,6 @@ async function capture() {
         const index = updatedPosts.findIndex(post => itemKey(post) === key);
         if (index >= 0 && !updatedPosts[index].publishedAtApprox && publishedAtApprox !== null) {
           updatedPosts[index] = { ...updatedPosts[index], publishedAtApprox };
-          updated = true;
         }
         continue;
       }
@@ -148,14 +146,16 @@ async function capture() {
         if (text.length > PostView.cleanText(old.text).length) next.text = text;
         if (publishedAtApprox !== null && (!local || !old.publishedAtApprox)) next.publishedAtApprox = publishedAtApprox;
         if (!local) { next.url = url; migratedKeys.push([itemKey(old), key]); known.add(key); }
-        if (next.url !== old.url || next.text !== old.text || next.publishedAtApprox !== old.publishedAtApprox) { saved[index] = next; updated = true; }
+        if (next.url !== old.url || next.text !== old.text || next.publishedAtApprox !== old.publishedAtApprox) saved[index] = next;
         continue;
       }
       known.add(key);
       added.push({ url, author: source.name, authorUrl: source.url, interaction: interaction?.type || null, sourceActivity: Boolean(activityProfile && activityProfile.url !== explicitAuthor?.url), text, capturedAt: new Date().toISOString(), ...(publishedAtApprox === null ? {} : { publishedAtApprox }) });
     }
     const update = { linkedinDiagnostic: { at: Date.now(), cards: cards.length, identified, added: added.length, onActivityPage: Boolean(activityProfile) } };
-    if (added.length || updated) update.posts = [...added, ...updatedPosts].slice(0, 500);
+    // Skip unchanged lists, including when a found post is too old to be kept.
+    const kept = PostView.keepNewest([...added, ...updatedPosts]);
+    if (kept.length !== posts.length || kept.some((post, index) => post !== posts[index])) update.posts = kept;
     if (migratedKeys.length) {
       const { readKeys = {} } = await chrome.storage.local.get('readKeys');
       const next = { ...readKeys };

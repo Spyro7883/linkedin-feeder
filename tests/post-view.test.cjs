@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { key, latest, isRead, unread } = require('../post-view.js');
+const { key, latest, isRead, unread, keepNewest } = require('../post-view.js');
 
 const source = 'https://www.linkedin.com/in/example/';
 const people = [{ url: source, name: 'Example' }];
@@ -65,4 +65,10 @@ test('merges linkless copies by text but keeps posts with distinct IDs', () => {
     assert.equal(items[0].post.text, local.text);
   }
   assert.equal(latest([real, { ...makePost(2), text }], people).length, 2);
+});
+
+test('uses the saved time when a post has no publication date', () => {
+  const local = capturedAt => ({ authorUrl: source, url: 'https://www.linkedin.com/feed/#local-0123456789abcdef', text: 'x', capturedAt });
+  const old = local('2024-01-01T00:00:00.000Z'), recent = local('2026-01-01T00:00:00.000Z'), dated = makePost(1);
+  assert.deepEqual(keepNewest([old, dated, recent], 2), [dated, recent]);
 });
