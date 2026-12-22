@@ -13,14 +13,16 @@
       return { kind, url: `https://www.linkedin.com/${kind}/${id}/`, name: label };
     } catch { return null; }
   }
-  function scanURL(value) {
+  // For a profile, tab selects one of its activity lists.
+  const ACTIVITY_TABS = ['all', 'reactions', 'comments'];
+  function scanURL(value, tab = 'all') {
     const source = parseSource(value);
     if (!source) return null;
-    if (source.kind === 'in') return `${source.url}recent-activity/all/`;
+    if (source.kind === 'in') return ACTIVITY_TABS.includes(tab) ? `${source.url}recent-activity/${tab}/` : null;
     if (source.kind === 'company') return `${source.url}posts/`;
     return source.url;
   }
-  const utils = { parseSource, scanURL };
+  const utils = { parseSource, scanURL, ACTIVITY_TABS };
   if (typeof module !== 'undefined' && module.exports) module.exports = utils;
   root.SourceUtils = utils;
 })(globalThis);

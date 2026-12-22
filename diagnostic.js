@@ -45,7 +45,7 @@
     }
     return { cardCount: cards.length, linkedFollowedSources: people.length, error: 'No visible interaction header found. Scroll until a followed person’s reaction or comment is visible, then try again.' };
   }
-  function inspectPost(document, people, posts, getPostURL, location) {
+  function inspectPost(document, people, posts, getPostURL, location, getPageData) {
     const cards = [...document.querySelectorAll('article, .feed-shared-update-v2, [data-urn*="urn:li:activity"], [data-id*="urn:li:activity"], [data-test-id="main-feed-activity-card"], main [role="listitem"]')];
     const bodySelector = '.feed-shared-update-v2__description, .update-components-text, .feed-shared-text, [class*="update-components-text"], [data-test-id="main-feed-activity-card__commentary"], [data-testid="expandable-text-box"]';
     const visibleArea = element => {
@@ -82,6 +82,8 @@
       hasBody: Boolean(card.querySelector(bodySelector)),
       hasDirectPostLink: Boolean(card.querySelector('a[href*="/feed/update/"], a[href*="/posts/"]')),
       hasPostIdentifierInCommentary: Boolean(card.querySelector('[componentkey*="translatable-commentary"]')),
+      ...(typeof getPageData === 'function' ? getPageData(card) : {}),
+      savedWithoutLink: posts.filter(p => source && p.authorUrl === source.url && root.PostDate.isLocal(p) && root.PostView.sameText(p.text, card.querySelector(bodySelector)?.innerText)).length,
       hasRecognizedPostURL: Boolean(postUrl),
       matchingSavedRecords: possibleMatches.length,
       appearsInLatest50: inTop50

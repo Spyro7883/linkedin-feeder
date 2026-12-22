@@ -2,9 +2,10 @@
 const api = globalThis.browser || globalThis.chrome;
 const PERIODIC = 'linkedin-periodic';
 const TIMEOUT = 'linkedin-scan-timeout';
-const SCAN_INTERVAL_MS = 12 * 60 * 60 * 1000;
+// Each profile opens three pages, so check once a day to limit page visits.
+const SCAN_INTERVAL_MS = 24 * 60 * 60 * 1000;
 // The alarm only compares local times. Firefox drops alarms when it closes, so
-// a single 12-hour alarm might never fire in shorter browser sessions.
+// a single daily alarm might never fire in shorter browser sessions.
 const DUE_CHECK_MINUTES = 30;
 const FIRST_DUE_CHECK_MINUTES = 5;
 const TIMEOUT_MINUTES = 0.5;
@@ -15,6 +16,7 @@ const HOME_SCREENS = 5;
 const SOURCE_SCREENS = 2;
 // Longer than any single step of a check, so a slower job was interrupted.
 const STALLED_MS = 5 * 60 * 1000;
+const PAUSE_BETWEEN_PAGES_MS = 5000;
 let starting = false;
 
 async function saveJob(job, extra = {}) {
@@ -56,8 +58,12 @@ async function startScan() {
       await setStatus('Add at least one source to check.');
       return { ok: false, message: 'Add at least one source.' };
     }
-    const queue = state.people.map(p => ({ name: p.name, url: p.url }));
-    if (state.people.some(p => SourceUtils.parseSource(p.url)?.kind === 'in')) queue.push({ name: 'LinkedIn home feed', url: 'https://www.linkedin.com/feed/', kind: 'home' });
+    // Finish one person's posts, reactions and comments before the next person.
+    const isProfile = p => SourceUtils.parseSource(p.url)?.kind === 'in';
+    const queue = state.people.flatMap(p => isProfile(p)
+      ? SourceUtils.ACTIVITY_TABS.map(tab => ({ name: tab === 'all' ? p.name : `${p.name} (${tab})`, url: p.url, tab }))
+      : [{ name: p.name, url: p.url }]);
+    if (state.people.some(isProfile)) queue.push({ name: 'LinkedIn home feed', url: 'https://www.linkedin.com/feed/', kind: 'home' });
     await saveJob({ running: true, queue, pending: null, checked: 0, failed: 0 }, { lastScanAt: Date.now() });
     await openNext();
     return { ok: true };
@@ -68,7 +74,7 @@ async function openNext() {
   if (!job?.running || job.pending) return;
   if (!job.queue.length) {
     await api.storage.local.set({ scanJob: { ...job, running: false } });
-    await setStatus(`Check complete: ${job.checked} sources, ${job.failed} unconfirmed.`);
+    await setStatus(`Check complete: ${job.checked} pages, ${job.failed} unconfirmed.`);
     return;
   }
   const person = job.queue[0];
@@ -78,7 +84,7 @@ async function openNext() {
     await openNext(); return;
   }
   try {
-    const url = person.kind === 'home' ? person.url : SourceUtils.scanURL(person.url);
+    const url = person.kind === 'home' ? person.url : SourceUtils.scanURL(person.url, person.tab);
     if (!url) throw new Error('Unsupported source URL');
     const tab = await api.tabs.create({ url, active: false });
     let hidden = false;
@@ -120,6 +126,7 @@ async function pageReady(tabId) {
 async function finishPending(tabId, success) {
   if (finishing) return;
   finishing = true;
+  let more = false;
   try {
     const { scanJob: job } = await api.storage.local.get('scanJob');
     if (!job?.running || !job.pending || job.pending.tabId !== tabId) return;
@@ -134,7 +141,9 @@ async function finishPending(tabId, success) {
       else if (tab.hidden && api.tabs.show) await api.tabs.show(tabId);
     } catch { /* The tab was already closed. */ }
     await saveJob({ ...job, pending: null, checked: job.checked + 1, failed: job.failed + (success ? 0 : 1) });
+    more = job.queue.length > 0;
   } finally { finishing = false; }
+  if (more) await new Promise(resolve => setTimeout(resolve, PAUSE_BETWEEN_PAGES_MS));
   await openNext();
 }
 api.runtime.onMessage.addListener((message, sender, sendResponse) => {

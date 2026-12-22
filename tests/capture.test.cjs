@@ -224,15 +224,17 @@ test('does not scroll the checking tab if the user activates it', async () => {
   assert.equal(scrolls, 0);
 });
 
-function capturePage(data, cards) {
+function capturePage(data, cards, scripts = [], tab = 'all') {
   const person = data.people[0];
   const context = {
     PostView, SourceUtils, Interactions: { detect: () => null }, URL, Date,
     chrome: { storage: { local: { async get() { return structuredClone(data); }, async set(value) { Object.assign(data, structuredClone(value)); } } }, runtime: { onMessage: { addListener() {} }, async sendMessage() {} } },
-    location: { href: `${person.url}recent-activity/all/`, pathname: '/in/example/recent-activity/all/' },
-    document: { title: '', documentElement: {}, querySelectorAll: () => cards.map(({ text, href }) => ({
+    location: { href: `${person.url}recent-activity/${tab}/`, pathname: `/in/example/recent-activity/${tab}/` },
+    document: { title: '', documentElement: {}, querySelectorAll: query => query.startsWith('script') ? scripts.map(textContent => ({ textContent })) : cards.map(({ text, href, key, component, nested }) => ({
+      closest: () => nested ? {} : null,
+      wrappedJSObject: component && { __reactFiber$test: component },
       querySelector: selector => selector.includes('expandable-text-box') ? { innerText: text } : null,
-      getAttribute: () => null, querySelectorAll: selector => selector === 'a[href]' && href ? [{ href }] : []
+      getAttribute: name => name === 'componentkey' && key ? `update-card-focus${key}FeedType_MAIN` : null, querySelectorAll: selector => selector === 'a[href]' && href ? [{ href }] : []
     })) }, MutationObserver: class { observe() {} }, setTimeout() { return 1; }
   };
   vm.createContext(context);
@@ -283,4 +285,75 @@ test('a full list drops the oldest post by date and ignores older finds', async 
   assert.equal(data.posts[0].text, 'A brand new post');
   assert.equal(data.posts.some(post => post.text === 'Post 0'), false);
   assert.equal(data.posts.some(post => post.text === 'Post 499'), true);
+});
+
+const cardKey = letter => letter.repeat(43);
+const pageData = (key, urn) => `window.data.push('1:{\\"contentReplaceableRef\\":\\"feedControlMenu${key}FeedType_MAIN\\",\\"threadUrn\\":{\\"id\\":{}},\\"rootUrn\\":\\"${urn}\\"}')`;
+const rootURN = 'urn:li:ugcPost:7258046469734400000';
+const rootURL = `https://www.linkedin.com/feed/update/${rootURN}/`;
+
+test('links a saved post without an ID using page data and keeps its read state', async () => {
+  const data = { people: [example], posts: [] };
+  await capturePage(data, [{ text: longText, key: cardKey('a') }]);
+  assert.match(data.posts[0].url, /#local-/);
+  data.readKeys = { [PostView.key(data.posts[0])]: true };
+  await capturePage(data, [{ text: longText, key: cardKey('a') }], [pageData(cardKey('a'), rootURN)]);
+  assert.equal(data.posts.length, 1);
+  assert.equal(data.posts[0].url, rootURL);
+  assert.deepEqual(data.readKeys, { [PostView.key(data.posts[0])]: true });
+});
+
+test('never takes a post ID from another card or an ambiguous match', async () => {
+  const other = 'urn:li:share:7258046469734400001';
+  const missing = `feedControlMenu${cardKey('a')}FeedType_MAIN no root here; ${pageData(cardKey('b'), rootURN)}`;
+  for (const scripts of [[missing], [pageData(cardKey('a'), rootURN), pageData(cardKey('a'), other)]]) {
+    const data = { people: [example], posts: [] };
+    await capturePage(data, [{ text: longText, key: cardKey('a') }], scripts);
+    assert.match(data.posts[0].url, /#local-/);
+  }
+});
+
+test('corrects a link that belonged to a quoted post', async () => {
+  const data = { people: [example], posts: [] };
+  await capturePage(data, [{ text: longText, href: permalink, key: cardKey('a') }]);
+  assert.equal(data.posts[0].url, permalink);
+  await capturePage(data, [{ text: longText, href: permalink, key: cardKey('a') }], [pageData(cardKey('a'), rootURN)]);
+  assert.equal(data.posts.length, 1);
+  assert.equal(data.posts[0].url, rootURL);
+});
+
+test('page data diagnostic reports where an ID is without exporting it', () => {
+  const component = { memoizedProps: { children: [{ props: { payload: { contentReplaceableRef: `feedControlMenu${cardKey('a')}FeedType_MAIN`, rootUrn: rootURN } } }] }, child: null };
+  component.memoizedProps.self = component;
+  const card = {
+    attributes: [{ name: 'data-example', value: rootURN }], getAttribute: name => name === 'componentkey' ? `update-card-focus${cardKey('a')}FeedType_MAIN` : null,
+    querySelectorAll: () => [], wrappedJSObject: { __reactFiber$test: component }
+  };
+  const context = { PostView, SourceUtils, Interactions, URL, Date, card, location: { href: 'https://www.linkedin.com/feed/', pathname: '/feed/' }, chrome: { runtime: { onMessage: { addListener() {} } } }, document: { documentElement: {}, querySelectorAll: () => [] }, MutationObserver: class { observe() {} }, setTimeout() { return 1; } };
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'linkedin.js'), 'utf8'), context);
+  const exported = vm.runInContext('JSON.stringify(pageDataDetails(card))', context);
+  assert.deepEqual(JSON.parse(exported), { cardKeyCount: 1, knownPostIdentifier: false, knownPostCount: 0, pageScriptCount: 0, attributesWithPostIdentifier: ['data-example'], componentData: 'has ID' });
+  assert.equal(/\d{19}/.test(exported), false);
+});
+
+test('links a card loaded by scrolling from its own component data only', async () => {
+  const component = (key, urn) => ({ memoizedProps: {}, child: { memoizedProps: { payload: { contentReplaceableRef: `feedControlMenu${key}FeedType_MAIN`, rootUrn: urn } } } });
+  const data = { people: [example], posts: [] };
+  await capturePage(data, [{ text: longText, key: cardKey('a') }]);
+  for (const wrong of [component(cardKey('b'), rootURN), component(cardKey('a'), 'javascript:alert(1)'), component(cardKey('a'), { toString: () => rootURN })]) {
+    await capturePage(data, [{ text: longText, key: cardKey('a'), component: wrong }]);
+    assert.match(data.posts[0].url, /#local-/);
+  }
+  await capturePage(data, [{ text: longText, key: cardKey('a'), component: component(cardKey('a'), rootURN) }]);
+  assert.equal(data.posts.length, 1);
+  assert.equal(data.posts[0].url, rootURL);
+});
+
+test('labels posts from the reactions and comments lists and skips nested comments', async () => {
+  for (const [tab, interaction] of [['reactions', 'reacted'], ['comments', 'commented'], ['all', null]]) {
+    const data = { people: [example], posts: [] };
+    await capturePage(data, [{ text: longText, key: cardKey('a') }, { text: 'I would like to apply, is it still open?', nested: true }], [], tab);
+    assert.deepEqual(data.posts.map(post => [post.text, post.interaction]), [[longText, interaction]]);
+  }
 });

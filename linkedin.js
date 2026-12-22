@@ -12,12 +12,105 @@ function pageSource() {
     (page.kind === 'in' && /\/recent-activity\//i.test(location.pathname));
   return listsPosts ? page : null;
 }
+// The reactions and comments lists define the interaction themselves, whatever
+// language or markup LinkedIn uses in each card's header.
+function pageInteraction() {
+  const tab = location.pathname.match(/\/recent-activity\/(reactions|comments)(?:\/|$)/i)?.[1].toLowerCase();
+  return tab ? { reactions: 'reacted', comments: 'commented' }[tab] : null;
+}
 function pageName() {
   const segments = document.title.split('|').map(s => s.trim()).filter(Boolean);
   const name = segments.find(s => !/^(?:linkedin|activity|posts|groups|companies|feed)$/i.test(s));
   return name && name.length <= 120 ? name : '';
 }
-function postURL(card) {
+// Most cards show no post ID, but LinkedIn's initial page data links each card
+// key to one. Read it as text from scripts already in the page; never run it.
+const pagePostIds = new Map();
+const readScripts = new WeakSet();
+function readPagePostIds() {
+  for (const script of document.querySelectorAll('script:not([src])')) {
+    if (readScripts.has(script)) continue;
+    readScripts.add(script);
+    const data = script.textContent || '';
+    if (!data.includes('feedControlMenu')) continue;
+    // Quotes can be escaped. Stop at the next card's menu so IDs cannot mix.
+    for (const [, key, urn] of data.matchAll(/feedControlMenu([\w-]{20,80}?)FeedType_(?:(?!feedControlMenu)[^\n]){0,900}?rootUrn\\*":\\*"(urn:li:(?:activity|share|ugcPost):\d{19})(?!\d)/g)) {
+      // Two different IDs for one card would be ambiguous: use neither.
+      pagePostIds.set(key, pagePostIds.has(key) && pagePostIds.get(key) !== urn ? '' : urn);
+    }
+  }
+}
+function cardKeys(card) {
+  const keys = new Set();
+  for (const element of [card, ...card.querySelectorAll('[componentkey*="update-card-focus"]')]) {
+    const match = (element.getAttribute?.('componentkey') || '').match(/update-card-focus([\w-]{20,80}?)FeedType_/);
+    if (match) keys.add(match[1]);
+  }
+  return keys;
+}
+// Cards loaded by scrolling are not in the initial page data. Firefox lets a
+// content script read the card's own component data through wrappedJSObject.
+// Other browsers do not, so there these cards stay without an ID. Accept only
+// the record that names this card, and treat every value as untrusted.
+const COMPONENT_SEARCH_LIMIT = 20000;
+function findComponentURN(card, key) {
+  try {
+    const element = card.wrappedJSObject;
+    const name = element && Object.keys(element).find(property => property.startsWith('__reactFiber$'));
+    if (!name) return { state: 'unavailable', urn: '' };
+    const skipped = new Set(['return', 'alternate', 'stateNode', 'dependencies', '_owner']);
+    const queue = [element[name].memoizedProps, element[name].child];
+    const seen = new Set();
+    for (let i = 0; i < queue.length; i++) {
+      const value = queue[i];
+      if (!value || typeof value !== 'object' || seen.has(value)) continue;
+      if (seen.size >= COMPONENT_SEARCH_LIMIT) return { state: 'search limit reached', urn: '' };
+      seen.add(value);
+      const { contentReplaceableRef: ref, rootUrn } = value;
+      if (typeof ref === 'string' && ref.startsWith(`feedControlMenu${key}FeedType_`) &&
+        typeof rootUrn === 'string' && /^urn:li:(?:activity|share|ugcPost):\d{19}$/.test(rootUrn)) return { state: 'has ID', urn: rootUrn };
+      for (const property of Object.keys(value)) {
+        if (skipped.has(property)) continue;
+        const child = value[property];
+        if (child && typeof child === 'object') queue.push(child);
+      }
+    }
+    return { state: 'no ID', urn: '' };
+  } catch { return { state: 'error', urn: '' }; }
+}
+// A card can be filled in after it appears, but do not search it forever.
+const componentSearches = new Map();
+function pagePostURL(card) {
+  const keys = cardKeys(card);
+  const [key] = keys;
+  if (keys.size === 1 && !pagePostIds.has(key) && (componentSearches.get(key) || 0) < 3) {
+    componentSearches.set(key, (componentSearches.get(key) || 0) + 1);
+    const { urn } = findComponentURN(card, key);
+    if (urn) pagePostIds.set(key, urn);
+  }
+  const urn = keys.size === 1 ? pagePostIds.get(key) : '';
+  return urn ? `https://www.linkedin.com/feed/update/${urn}/` : '';
+}
+// Diagnostic only: report where an ID could be found, never the ID itself.
+function pageDataDetails(card) {
+  const keys = [...cardKeys(card)];
+  const attributes = new Set();
+  for (const element of [card, ...card.querySelectorAll('*')]) {
+    for (const { name, value } of element.attributes || []) if (/(?<!\d)7\d{18}(?!\d)/.test(value)) attributes.add(name);
+  }
+  const componentData = keys.length === 1 ? findComponentURN(card, keys[0]).state : 'no card key';
+  return {
+    cardKeyCount: keys.length,
+    knownPostIdentifier: keys.length === 1 && Boolean(pagePostIds.get(keys[0])),
+    knownPostCount: pagePostIds.size,
+    pageScriptCount: document.querySelectorAll('script:not([src])').length,
+    attributesWithPostIdentifier: [...attributes],
+    componentData
+  };
+}
+// Prefer page data: a visible link can belong to a quoted post inside the card.
+function postURL(card) { return pagePostURL(card) || visiblePostURL(card); }
+function visiblePostURL(card) {
   for (const element of [card, ...card.querySelectorAll('[data-urn], [data-id]')]) {
     for (const attr of ['data-urn', 'data-id']) {
       const match = (element.getAttribute(attr) || '').match(/urn:li:(?:activity|share|ugcPost):\d+/);
@@ -86,6 +179,7 @@ async function capture() {
     const added = [];
     const updatedPosts = [...posts];
     const migratedKeys = [];
+    readPagePostIds();
     const cards = document.querySelectorAll('article, .feed-shared-update-v2, [data-urn*="urn:li:activity"], [data-urn*="urn:li:ugcPost"], [data-id*="urn:li:activity"], [data-test-id="main-feed-activity-card"], main [role="listitem"]');
     const parsedPage = pageSource();
     let activityProfile = parsedPage ? people.find(p => p.url === parsedPage.url) : null;
@@ -104,13 +198,16 @@ async function capture() {
     }
     let identified = 0;
     let pageReady = false;
+    const listInteraction = activityProfile && pageInteraction();
     for (const card of cards) {
+      // A comment or quoted post inside a card is not a post of its own.
+      if (!cardKeys(card).size && card.closest?.('[componentkey*="update-card-focus"]')) continue;
       const body = card.querySelector('.feed-shared-update-v2__description, .update-components-text, .feed-shared-text, [class*="update-components-text"], [data-test-id="main-feed-activity-card__commentary"], [data-testid="expandable-text-box"]');
       const text = PostView.cleanText(body?.innerText || body?.textContent).slice(0, 4000);
       // Start the background home-feed scan even if the first batch of cards
       // has no usable post IDs. Later cards may contain recognizable posts.
       if (isHomeFeed && text) pageReady = true;
-      const interaction = Interactions.detect(card, people);
+      const interaction = listInteraction ? { type: listInteraction, person: activityProfile } : Interactions.detect(card, people);
       const actor = card.querySelector('.update-components-actor, .feed-shared-actor, [class*="update-components-actor"]');
       const authorLink = (actor || card).querySelector('a[href*="/in/"]');
       const explicitAuthor = authorLink ? people.find(p => p.url === profileURL(authorLink.href)) : null;
@@ -120,7 +217,8 @@ async function capture() {
       if (!source) continue;
       // When LinkedIn omits the post ID, capture only a card matched to a
       // followed author, source page, or explicitly recognized interaction.
-      const url = postURL(card) || (text.length >= 20 ? localPostURL(text) : '');
+      const visibleURL = visiblePostURL(card);
+      const url = pagePostURL(card) || visibleURL || (text.length >= 20 ? localPostURL(text) : '');
       if (!url) continue;
       if (activityProfile && text) pageReady = true;
       const key = itemKey({ authorUrl: source.url, url, interaction: interaction?.type });
@@ -134,10 +232,11 @@ async function capture() {
       }
       identified++;
       if (!text) continue;
-      // The same post may already be saved with shorter text or without an ID.
+      // The same post may already be saved with shorter text, without an ID, or
+      // by an earlier version with the visible link.
       const local = url.includes('#local-');
       const isSame = post => post.authorUrl === source.url && (post.interaction || null) === (interaction?.type || null) &&
-        (local || post.url.includes('#local-')) && PostView.sameText(post.text, text);
+        (local || post.url.includes('#local-') || post.url === visibleURL) && PostView.sameText(post.text, text);
       const saved = [added, updatedPosts].find(posts => posts.some(isSame));
       if (saved) {
         const index = saved.findIndex(isSame);
@@ -208,8 +307,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   if (message?.type !== 'INSPECT_INTERACTION' && message?.type !== 'INSPECT_POST') return;
   chrome.storage.local.get(['people', 'posts']).then(({ people = [], posts = [] }) => {
+    readPagePostIds();
     sendResponse(message.type === 'INSPECT_POST'
-      ? InteractionDiagnostic.inspectPost(document, people, posts, postURL, location)
+      ? InteractionDiagnostic.inspectPost(document, people, posts, postURL, location, pageDataDetails)
       : InteractionDiagnostic.inspect(document, people, postURL));
   }, error => sendResponse({ error: String(error.message || error) }));
   return true;

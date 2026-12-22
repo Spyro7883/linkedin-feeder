@@ -34,17 +34,17 @@ function fixture(people) {
     runtime: { onMessage: event('message'), onInstalled: event('install'), onStartup: event('startup') }
   };
   const code = fs.readFileSync(path.join(__dirname, '..', 'background.js'), 'utf8');
-  vm.runInNewContext(code, { browser: api, console, Date, SourceUtils: require('../source.js') });
+  vm.runInNewContext(code, { browser: api, console, Date, setTimeout: fn => setImmediate(fn), SourceUtils: require('../source.js') });
   return { data, tabs, closed, shown, messages, alarms, listeners, enableHiding() { canHide = true; data.hideCheckTabs = true; }, async send(message, sender = {}) {
     return new Promise(resolve => {
       const asyncResponse = listeners.message(message, sender, resolve);
       if (asyncResponse !== true) resolve();
     });
-  }, async complete(id) { await this.send({ type: 'SCAN_SCROLL_COMPLETE' }, { tab: { id } }); await this.flush(); }, async flush() { for (let i = 0; i < 12; i++) await new Promise(resolve => setImmediate(resolve)); } };
+  }, async complete(id) { await this.send({ type: 'SCAN_SCROLL_COMPLETE' }, { tab: { id } }); await this.flush(); }, async flush() { for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve)); } };
 }
 
 test('scans sequentially, closes only inactive tabs, and completes', async () => {
-  const f = fixture([{ name: 'A', url: 'https://www.linkedin.com/in/a/' }, { name: 'B', url: 'https://www.linkedin.com/in/b/' }]);
+  const f = fixture([{ name: 'A', url: 'https://www.linkedin.com/groups/1/' }, { name: 'B', url: 'https://www.linkedin.com/groups/2/' }]);
   assert.equal((await f.send({ type: 'SCAN_NOW' })).ok, true);
   assert.equal(f.tabs.size, 1);
   assert.equal((await f.send({ type: 'SCAN_NOW' })).ok, false);
@@ -56,13 +56,7 @@ test('scans sequentially, closes only inactive tabs, and completes', async () =>
   f.tabs.get(2).active = true;
   await f.send({ type: 'SCAN_PAGE_READY' }, { tab: { id: 2 } }); await f.flush(); await f.complete(2);
   assert.deepEqual(f.closed, [1]); assert.equal(f.tabs.has(2), true);
-  assert.equal(f.tabs.get(3).url, 'https://www.linkedin.com/feed/');
-  await f.send({ type: 'SCAN_PAGE_READY' }, { tab: { id: 3 } }); await f.flush();
-  assert.equal(f.tabs.has(3), true);
-  assert.deepEqual(f.messages.at(-1), { id: 3, type: 'SCAN_SCROLL_START', screens: 5 });
-  assert.ok(f.alarms.some(alarm => alarm.name === 'linkedin-scan-timeout' && alarm.delayInMinutes === 2));
-  await f.complete(3);
-  assert.equal(f.data.scanJob.running, false); assert.equal(f.data.scanJob.checked, 3);
+  assert.equal(f.data.scanJob.running, false); assert.equal(f.data.scanJob.checked, 2);
 });
 
 test('timeout closes the extension-created tab and reports failure', async () => {
@@ -71,8 +65,8 @@ test('timeout closes the extension-created tab and reports failure', async () =>
   f.listeners.alarm({ name: 'linkedin-scan-timeout' }); await f.flush();
   assert.equal(f.data.scanJob.failed, 1);
   assert.deepEqual(f.closed, [1]);
-  f.listeners.alarm({ name: 'linkedin-scan-timeout' }); await f.flush();
-  assert.equal(f.data.scanJob.running, false); assert.equal(f.data.scanJob.failed, 2);
+  for (let i = 0; i < 3; i++) { f.listeners.alarm({ name: 'linkedin-scan-timeout' }); await f.flush(); }
+  assert.equal(f.data.scanJob.running, false); assert.equal(f.data.scanJob.failed, 4);
 });
 
 test('empty list does not open tabs', async () => {
@@ -136,7 +130,7 @@ test('normalizes supported links and rejects external websites', () => {
   assert.equal(parseSource('https://www.linkedin.com/feed/'), null);
 });
 
-test('checks automatically only when 12 hours have passed', async () => {
+test('checks automatically only when a day has passed', async () => {
   const hour = 60 * 60 * 1000;
   const run = async state => {
     const f = fixture([{ name: 'A', url: 'https://www.linkedin.com/in/a/' }]);
@@ -144,11 +138,11 @@ test('checks automatically only when 12 hours have passed', async () => {
     f.listeners.alarm({ name: 'linkedin-periodic' }); await f.flush();
     return f;
   };
-  assert.equal((await run({ lastScanAt: Date.now() - 11 * hour })).tabs.size, 0);
+  assert.equal((await run({ lastScanAt: Date.now() - 23 * hour })).tabs.size, 0);
   assert.equal((await run({ autoEnabled: false })).tabs.size, 0);
   assert.equal((await run({ people: [] })).tabs.size, 0);
   assert.equal((await run({ lastScanAt: Date.now() + 48 * hour })).tabs.size, 1);
-  const due = await run({ lastScanAt: Date.now() - 13 * hour });
+  const due = await run({ lastScanAt: Date.now() - 25 * hour });
   assert.equal(due.tabs.size, 1);
   assert.ok(Date.now() - due.data.lastScanAt < 5000);
   const recent = fixture([{ name: 'A', url: 'https://www.linkedin.com/in/a/' }]);
@@ -158,6 +152,7 @@ test('checks automatically only when 12 hours have passed', async () => {
 
 test('resumes a check interrupted between sources or with an open tab', async () => {
   const people = [{ name: 'A', url: 'https://www.linkedin.com/in/a/' }, { name: 'B', url: 'https://www.linkedin.com/in/b/' }];
+  // The queue has no tab here, as saved by an earlier version.
   const stalled = { running: true, queue: [people[1]], pending: null, checked: 1, failed: 0, activeAt: Date.now() - 6 * 60000 };
   const triggers = [f => f.send({ type: 'SCAN_NOW' }), f => f.listeners.alarm({ name: 'linkedin-periodic' })];
   for (const trigger of triggers) for (const pending of [null, { tabId: 77, name: 'A', kind: 'source' }]) {
@@ -175,4 +170,20 @@ test('resumes a check interrupted between sources or with an open tab', async ()
   assert.equal((await active.send({ type: 'SCAN_NOW' })).ok, false);
   active.listeners.alarm({ name: 'linkedin-periodic' }); await active.flush();
   assert.equal(active.tabs.size, 0, 'a check still in progress is left alone');
+});
+
+test('checks posts, reactions and comments of one person before the next', async () => {
+  const f = fixture([{ name: 'A', url: 'https://www.linkedin.com/in/a/' }, { name: 'B', url: 'https://www.linkedin.com/in/b/' }]);
+  const opened = [];
+  await f.send({ type: 'SCAN_NOW' });
+  while (f.data.scanJob.running && opened.length < 20) {
+    assert.equal(f.tabs.size, 1, 'one page at a time');
+    const [tab] = f.tabs.values(); opened.push(tab.url.replace('https://www.linkedin.com', ''));
+    await f.send({ type: 'SCAN_PAGE_READY' }, { tab: { id: tab.id } }); await f.flush(); await f.complete(tab.id);
+  }
+  const pages = name => ['all', 'reactions', 'comments'].map(tab => `/in/${name}/recent-activity/${tab}/`);
+  assert.deepEqual(opened, [...pages('a'), ...pages('b'), '/feed/']);
+  assert.equal(f.data.scanJob.checked, 7); assert.equal(f.data.scanJob.failed, 0);
+  assert.equal(f.messages.at(-1).screens, 5);
+  assert.ok(f.alarms.some(alarm => alarm.name === 'linkedin-scan-timeout' && alarm.delayInMinutes === 2));
 });
