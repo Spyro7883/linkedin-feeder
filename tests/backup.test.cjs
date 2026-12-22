@@ -47,3 +47,12 @@ test('skips a damaged stored post without blocking backup or import', () => {
   assert.deepEqual(snapshot.posts.map(post => post.url), [good.url]);
   assert.equal(Backup.mergeFull({ people: original, posts: [bad] }, Backup.parseFull(JSON.stringify(snapshot))).posts.length, 1);
 });
+
+test('restores the latest check time and accepts backups without one', () => {
+  const now = Date.now();
+  const restore = (current, lastScanAt) => Backup.mergeFull(current, Backup.parseFull(JSON.stringify({ ...Backup.createFull({ people: original }), lastScanAt }))).lastScanAt;
+  assert.equal(restore({}, now - 1000), now - 1000);
+  assert.equal(restore({ lastScanAt: now - 500 }, now - 1000), now - 500);
+  assert.equal(restore({}, undefined), 0);
+  assert.equal(restore({}, now + 1e9), 0);
+});

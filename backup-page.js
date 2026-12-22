@@ -7,16 +7,16 @@ input.addEventListener('change', async () => {
     if (!file) return;
     if (file.size > SourceBackup.MAX_BACKUP_SIZE) throw new Error('Backup exceeds the 10 MB limit.');
     const incoming = SourceBackup.parseFull(await file.text());
-    const current = await chrome.storage.local.get(['people', 'posts', 'readKeys']);
+    const current = await chrome.storage.local.get(['people', 'posts', 'readKeys', 'lastScanAt']);
     const result = SourceBackup.mergeFull(current, incoming);
-    await chrome.storage.local.set({ people: result.people, posts: result.posts, readKeys: result.readKeys });
+    await chrome.storage.local.set({ people: result.people, posts: result.posts, readKeys: result.readKeys, lastScanAt: result.lastScanAt });
     importStatus.textContent = `Imported ${result.addedSources} new sources and ${result.addedPosts} posts. Existing posts and their read state were kept.`;
   } catch (error) { importStatus.textContent = error.message || 'Could not import sources.'; }
   finally { input.value = ''; }
 });
 document.querySelector('#export').addEventListener('click', async () => {
   try {
-    const state = await chrome.storage.local.get(['people', 'posts', 'readKeys']);
+    const state = await chrome.storage.local.get(['people', 'posts', 'readKeys', 'lastScanAt']);
     if (!(state.people || []).length && !(state.posts || []).length) throw new Error('There is nothing to export.');
     const backup = SourceBackup.createFull(state);
     const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' }));

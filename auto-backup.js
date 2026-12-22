@@ -25,10 +25,10 @@
       if (running) { await schedule(); return; }
       running = true;
       try {
-        const { people = [], posts = [], readKeys = {} } = await api.storage.local.get(['people', 'posts', 'readKeys']);
+        const { people = [], posts = [], readKeys = {}, lastScanAt = 0 } = await api.storage.local.get(['people', 'posts', 'readKeys', 'lastScanAt']);
         // Never replace the last useful copy with an empty list.
         if (!people.length && !posts.length) return;
-        const snapshot = backup.createFull({ people, posts, readKeys });
+        const snapshot = backup.createFull({ people, posts, readKeys, lastScanAt });
         const skipped = posts.length - snapshot.posts.length;
         const filename = await backupFilename();
         // Firefox denies data: URLs in downloads.download; background pages can
@@ -66,7 +66,7 @@
       if (url) { URL.revokeObjectURL(url); objectUrls.delete(id); }
     }
     api.storage.onChanged.addListener((changes, area) => {
-      if (area === 'local' && (changes.people || changes.posts || changes.readKeys)) schedule().catch(() => {});
+      if (area === 'local' && (changes.people || changes.posts || changes.readKeys || changes.lastScanAt)) schedule().catch(() => {});
     });
     api.alarms.onAlarm.addListener(alarm => {
       if (alarm.name === alarmName) save().catch(() => {});

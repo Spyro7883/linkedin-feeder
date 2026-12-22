@@ -7,7 +7,7 @@ async function render() {
   document.querySelector('#auto-backup-status').textContent = autoBackupStatus ? autoBackupStatus.message : 'Automatic backup starts when sources are available.';
   document.querySelector('#auto').checked = autoEnabled;
   if (!hideTogglePending) document.querySelector('#hide-tabs').checked = hideCheckTabs;
-  document.querySelector('#scan-status').textContent = scanStatus ? `${scanStatus.message} · ${new Date(scanStatus.at).toLocaleTimeString('en-US')}` : 'Automatic checks run hourly while the browser and extension are active.';
+  document.querySelector('#scan-status').textContent = scanStatus ? `${scanStatus.message} · ${new Date(scanStatus.at).toLocaleTimeString('en-US')}` : 'Automatic checks run every 12 hours while the browser and extension are active.';
   const diagnostic = document.querySelector('#diagnostic');
   diagnostic.textContent = !linkedinDiagnostic ? 'No LinkedIn page detected yet. Reload the posts page.' : linkedinDiagnostic.error
     ? `Read error: ${linkedinDiagnostic.error}`

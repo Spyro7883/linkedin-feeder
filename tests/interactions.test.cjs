@@ -21,3 +21,12 @@ test('ignores a followed name that appears in the post body or comments', () => 
   const fakeCard = { querySelector: () => body, querySelectorAll: () => [header] };
   assert.equal(detect(fakeCard, people), null);
 });
+test('recognizes every reaction type and accented Spanish verbs', () => {
+  const expected = {
+    reacted: ['loves this', 'celebrates this', 'supports this', 'finds this insightful', 'finds this funny', 'and 3 others like this', 'reaccionó a esto', 'le gusta esto'],
+    commented: ['comentó esto', 'ha comentado esto'],
+    reposted: ['compartió esto', 'ha compartido esto']
+  };
+  for (const [type, texts] of Object.entries(expected)) for (const text of texts) assert.equal(detect(card(`Example Person ${text}`), people)?.type, type, text);
+  assert.equal(detect(card('Example Person finds this role challenging'), people), null);
+});

@@ -22,12 +22,13 @@ function fixture(people) {
     } },
     alarms: { async clear() {}, async create(name, options) { alarms.push({ name, ...options }); }, async get() { return null; }, onAlarm: event('alarm') },
     tabs: {
+      onActivated: event('activated'),
       async create(options) { const tab = { id: nextId++, ...options }; tabs.set(tab.id, tab); return tab; },
       async get(id) { if (!tabs.has(id)) throw Error('missing'); return tabs.get(id); },
       async remove(id) { tabs.delete(id); closed.push(id); },
       async hide(id) { tabs.get(id).hidden = true; return [id]; },
       async show(id) { tabs.get(id).hidden = false; shown.push(id); return [id]; },
-      async sendMessage(id, message) { messages.push({ id, type: message.type }); return { ok: true }; }
+      async sendMessage(id, message) { messages.push({ id, ...message }); return { ok: true }; }
     },
     permissions: { async contains() { return canHide; } },
     runtime: { onMessage: event('message'), onInstalled: event('install'), onStartup: event('startup') }
@@ -39,7 +40,7 @@ function fixture(people) {
       const asyncResponse = listeners.message(message, sender, resolve);
       if (asyncResponse !== true) resolve();
     });
-  }, async flush() { for (let i = 0; i < 12; i++) await new Promise(resolve => setImmediate(resolve)); } };
+  }, async complete(id) { await this.send({ type: 'SCAN_SCROLL_COMPLETE' }, { tab: { id } }); await this.flush(); }, async flush() { for (let i = 0; i < 12; i++) await new Promise(resolve => setImmediate(resolve)); } };
 }
 
 test('scans sequentially, closes only inactive tabs, and completes', async () => {
@@ -48,16 +49,19 @@ test('scans sequentially, closes only inactive tabs, and completes', async () =>
   assert.equal(f.tabs.size, 1);
   assert.equal((await f.send({ type: 'SCAN_NOW' })).ok, false);
   await f.send({ type: 'SCAN_PAGE_READY' }, { tab: { id: 1 } }); await f.flush();
+  assert.deepEqual(f.closed, [], 'the source page is scrolled before it closes');
+  assert.deepEqual(f.messages, [{ id: 1, type: 'SCAN_SCROLL_START', screens: 2 }]);
+  await f.complete(1);
   assert.deepEqual(f.closed, [1]); assert.equal(f.tabs.size, 1);
   f.tabs.get(2).active = true;
-  await f.send({ type: 'SCAN_PAGE_READY' }, { tab: { id: 2 } }); await f.flush();
+  await f.send({ type: 'SCAN_PAGE_READY' }, { tab: { id: 2 } }); await f.flush(); await f.complete(2);
   assert.deepEqual(f.closed, [1]); assert.equal(f.tabs.has(2), true);
   assert.equal(f.tabs.get(3).url, 'https://www.linkedin.com/feed/');
   await f.send({ type: 'SCAN_PAGE_READY' }, { tab: { id: 3 } }); await f.flush();
   assert.equal(f.tabs.has(3), true);
-  assert.deepEqual(f.messages, [{ id: 3, type: 'SCAN_HOME_START' }]);
+  assert.deepEqual(f.messages.at(-1), { id: 3, type: 'SCAN_SCROLL_START', screens: 5 });
   assert.ok(f.alarms.some(alarm => alarm.name === 'linkedin-scan-timeout' && alarm.delayInMinutes === 2));
-  await f.send({ type: 'SCAN_HOME_COMPLETE' }, { tab: { id: 3 } }); await f.flush();
+  await f.complete(3);
   assert.equal(f.data.scanJob.running, false); assert.equal(f.data.scanJob.checked, 3);
 });
 
@@ -80,18 +84,30 @@ test('hides and closes only the temporary checking tab', async () => {
   f.enableHiding();
   await f.send({ type: 'SCAN_NOW' });
   assert.equal(f.tabs.get(1).hidden, true);
-  await f.send({ type: 'SCAN_PAGE_READY' }, { tab: { id: 1 } }); await f.flush();
+  await f.send({ type: 'SCAN_PAGE_READY' }, { tab: { id: 1 } }); await f.flush(); await f.complete(1);
   assert.deepEqual(f.closed, [1]);
 });
 
-test('shows a hidden checking tab if it navigated elsewhere', async () => {
+test('closes a checking tab that LinkedIn redirected to sign-in', async () => {
+  for (const hidden of [true, false]) {
+    const f = fixture([{ name: 'A', url: 'https://www.linkedin.com/in/a/' }]);
+    if (hidden) f.enableHiding();
+    await f.send({ type: 'SCAN_NOW' });
+    f.tabs.get(1).url = 'https://www.linkedin.com/login';
+    f.listeners.alarm({ name: 'linkedin-scan-timeout' }); await f.flush();
+    assert.deepEqual(f.closed, [1]);
+    assert.equal(f.data.scanJob.failed, 1);
+  }
+});
+
+test('keeps a checking tab the user selected earlier, but closes the next one', async () => {
   const f = fixture([{ name: 'A', url: 'https://www.linkedin.com/in/a/' }]);
-  f.enableHiding();
   await f.send({ type: 'SCAN_NOW' });
-  f.tabs.get(1).url = 'https://www.linkedin.com/login';
+  f.listeners.activated({ tabId: 1 }); f.listeners.activated({ tabId: 99 }); await f.flush();
   f.listeners.alarm({ name: 'linkedin-scan-timeout' }); await f.flush();
   assert.deepEqual(f.closed, []);
-  assert.deepEqual(f.shown, [1]);
+  f.listeners.alarm({ name: 'linkedin-scan-timeout' }); await f.flush();
+  assert.deepEqual(f.closed, [2]);
 });
 
 test('preserves a tab that the user unhid', async () => {
@@ -99,8 +115,9 @@ test('preserves a tab that the user unhid', async () => {
   f.enableHiding();
   await f.send({ type: 'SCAN_NOW' });
   f.tabs.get(1).hidden = false;
-  await f.send({ type: 'SCAN_PAGE_READY' }, { tab: { id: 1 } }); await f.flush();
+  await f.send({ type: 'SCAN_PAGE_READY' }, { tab: { id: 1 } }); await f.flush(); await f.complete(1);
   assert.deepEqual(f.closed, []);
+  assert.equal(f.data.scanJob.checked, 1);
   assert.equal(f.tabs.has(1), true);
 });
 
@@ -117,4 +134,24 @@ test('normalizes supported links and rejects external websites', () => {
   assert.equal(scanURL('https://www.linkedin.com/company/example/'), 'https://www.linkedin.com/company/example/posts/');
   assert.equal(parseSource('https://linkedin.com.attacker.test/in/person/'), null);
   assert.equal(parseSource('https://www.linkedin.com/feed/'), null);
+});
+
+test('checks automatically only when 12 hours have passed', async () => {
+  const hour = 60 * 60 * 1000;
+  const run = async state => {
+    const f = fixture([{ name: 'A', url: 'https://www.linkedin.com/in/a/' }]);
+    Object.assign(f.data, state);
+    f.listeners.alarm({ name: 'linkedin-periodic' }); await f.flush();
+    return f;
+  };
+  assert.equal((await run({ lastScanAt: Date.now() - 11 * hour })).tabs.size, 0);
+  assert.equal((await run({ autoEnabled: false })).tabs.size, 0);
+  assert.equal((await run({ people: [] })).tabs.size, 0);
+  assert.equal((await run({ lastScanAt: Date.now() + 48 * hour })).tabs.size, 1);
+  const due = await run({ lastScanAt: Date.now() - 13 * hour });
+  assert.equal(due.tabs.size, 1);
+  assert.ok(Date.now() - due.data.lastScanAt < 5000);
+  const recent = fixture([{ name: 'A', url: 'https://www.linkedin.com/in/a/' }]);
+  recent.data.lastScanAt = Date.now();
+  assert.equal((await recent.send({ type: 'SCAN_NOW' })).ok, true, 'a manual check is always allowed');
 });

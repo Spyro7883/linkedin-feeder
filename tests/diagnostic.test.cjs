@@ -24,7 +24,7 @@ test('diagnostic reports structure without exporting names, profile links, or po
   const context = {
     URL,
     SourceUtils: { parseSource: url => ({ url }) },
-    Interactions: { detect: () => ({ type: 'reacted' }) }
+    Interactions: { detect: () => ({ type: 'reacted' }), typeOf: require('../interactions.js').typeOf }
   };
   vm.createContext(context);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'diagnostic.js'), 'utf8'), context);

@@ -65,18 +65,20 @@
     }
     return result;
   }
-  function createFull({ people = [], posts = [], readKeys = {} }) {
+  // Restoring the last check time avoids an extra check after each reinstall.
+  function validScanTime(value) { return Number.isSafeInteger(value) && value > 0 && value <= Date.now() ? value : 0; }
+  function createFull({ people = [], posts = [], readKeys = {}, lastScanAt = 0 }) {
     const validPosts = usable(posts, validatePost).slice(0, 500);
-    return { format: 'linkedin-feeder-backup', version: 2, exportedAt: new Date().toISOString(), sources: validateSources(people), posts: validPosts, readKeys: validateReadKeys(readKeys, validPosts) };
+    return { format: 'linkedin-feeder-backup', version: 2, exportedAt: new Date().toISOString(), sources: validateSources(people), posts: validPosts, readKeys: validateReadKeys(readKeys, validPosts), lastScanAt: validScanTime(lastScanAt) };
   }
   function parseFull(text) {
     if (typeof text !== 'string' || text.length > MAX_BACKUP_SIZE) throw new Error('Backup is too large or invalid.');
     let data;
     try { data = JSON.parse(text); } catch { throw new Error('The backup is not valid JSON.'); }
-    if (data?.format === 'linkedin-feeder-sources' && data.version === 1) return { sources: validateSources(data.sources), posts: [], readKeys: {} };
+    if (data?.format === 'linkedin-feeder-sources' && data.version === 1) return { sources: validateSources(data.sources), posts: [], readKeys: {}, lastScanAt: 0 };
     if (data?.format !== 'linkedin-feeder-backup' || data.version !== 2) throw new Error('Unsupported backup format.');
     const posts = validatePosts(data.posts);
-    return { sources: validateSources(data.sources), posts, readKeys: validateReadKeys(data.readKeys, posts) };
+    return { sources: validateSources(data.sources), posts, readKeys: validateReadKeys(data.readKeys, posts), lastScanAt: validScanTime(data.lastScanAt) };
   }
   function mergeFull(current, incoming) {
     const sourceResult = merge(current.people || [], incoming.sources);
@@ -89,7 +91,7 @@
     // Existing posts retain their current read/unread state, including unread.
     const readKeys = validateReadKeys(current.readKeys || {}, currentPosts);
     Object.assign(readKeys, validateReadKeys(incoming.readKeys, addedPosts));
-    return { people: sourceResult.sources, posts, readKeys: validateReadKeys(readKeys, posts), addedSources: sourceResult.added, addedPosts: posts.length - currentPosts.length };
+    return { people: sourceResult.sources, posts, readKeys: validateReadKeys(readKeys, posts), lastScanAt: Math.max(validScanTime(current.lastScanAt), validScanTime(incoming.lastScanAt)), addedSources: sourceResult.added, addedPosts: posts.length - currentPosts.length };
   }
   const utils = { create, parse, merge, createFull, parseFull, mergeFull, MAX_BACKUP_SIZE };
   if (typeof module !== 'undefined' && module.exports) {

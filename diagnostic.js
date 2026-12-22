@@ -1,7 +1,6 @@
 // Export structural information only; never export names, URLs, post text,
 // comments, credentials, or the complete page.
 (function (root) {
-  const actionPattern = /\b(?:likes this|liked|reacted|commented|reposted|shared)\b|\ba comentat\b|\ba reac[țt]ionat\b|\bha comentado\b/i;
   function inspect(document, people, getPostURL) {
     const cards = [...document.querySelectorAll('article, .feed-shared-update-v2, [data-urn*="urn:li:activity"], [data-id*="urn:li:activity"], [data-test-id="main-feed-activity-card"], main [role="listitem"]')];
     function inView(element) {
@@ -12,7 +11,7 @@
     for (const card of cards.filter(inView)) {
       const candidates = [...card.querySelectorAll('p, span, header, div')].filter(el => {
         const text = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
-        return inView(el) && text.length > 0 && text.length <= 180 && actionPattern.test(text);
+        return inView(el) && text.length > 0 && text.length <= 180 && root.Interactions.typeOf(text);
       });
       if (!candidates.length) continue;
       candidates.sort((a, b) => (a.textContent || '').length - (b.textContent || '').length);
@@ -31,7 +30,7 @@
       }
       const text = (header.innerText || header.textContent || '').replace(/\s+/g, ' ').trim();
       return {
-        kind: /commented|a comentat|ha comentado/i.test(text) ? 'comment' : /reposted|shared/i.test(text) ? 'repost' : 'reaction',
+        kind: { commented: 'comment', reposted: 'repost', reacted: 'reaction' }[root.Interactions.typeOf(text)],
         cardCount: cards.length,
         linkedFollowedSources: people.length,
         detectedByExtension: Boolean(root.Interactions.detect(card, people)),

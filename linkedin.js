@@ -3,6 +3,15 @@ function profileURL(value) {
   try { return SourceUtils.parseSource(new URL(value, location.href).href)?.url || ''; }
   catch { return ''; }
 }
+// The followed source shown by this page, only where its posts are listed.
+function pageSource() {
+  const page = SourceUtils.parseSource(location.href);
+  if (!page) return null;
+  const listsPosts = page.kind === 'groups' ||
+    (page.kind === 'company' && /\/posts(?:\/|$)/i.test(location.pathname)) ||
+    (page.kind === 'in' && /\/recent-activity\//i.test(location.pathname));
+  return listsPosts ? page : null;
+}
 function pageName() {
   const segments = document.title.split('|').map(s => s.trim()).filter(Boolean);
   const name = segments.find(s => !/^(?:linkedin|activity|posts|groups|companies|feed)$/i.test(s));
@@ -79,11 +88,8 @@ async function capture() {
     const migratedKeys = [];
     let updated = false;
     const cards = document.querySelectorAll('article, .feed-shared-update-v2, [data-urn*="urn:li:activity"], [data-urn*="urn:li:ugcPost"], [data-id*="urn:li:activity"], [data-test-id="main-feed-activity-card"], main [role="listitem"]');
-    const parsedPage = SourceUtils.parseSource(location.href);
-    const isSourcePage = parsedPage && (parsedPage.kind === 'groups' ||
-      (parsedPage.kind === 'company' && /\/posts(?:\/|$)/i.test(location.pathname)) ||
-      (parsedPage.kind === 'in' && /\/recent-activity\//i.test(location.pathname)));
-    let activityProfile = isSourcePage ? people.find(p => p.url === parsedPage.url) : null;
+    const parsedPage = pageSource();
+    let activityProfile = parsedPage ? people.find(p => p.url === parsedPage.url) : null;
     const isHomeFeed = /^\/feed\/?$/i.test(location.pathname);
     if (activityProfile?.nameIsPlaceholder) {
       const name = pageName();
@@ -171,16 +177,16 @@ function schedule() {
   timer = setTimeout(() => { timer = null; capture(); }, 1200);
 }
 new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
-let homeScanRunning = false;
-async function scanHome() {
-  if (homeScanRunning || !/^\/feed\/?$/i.test(location.pathname)) return;
-  homeScanRunning = true;
+let scrollScanRunning = false;
+async function scanPage(screens) {
+  if (scrollScanRunning || !(/^\/feed\/?$/i.test(location.pathname) || pageSource())) return;
+  scrollScanRunning = true;
   try {
     // Called only for a temporary tab created by this extension. Leave the
     // user's tab alone if they make the temporary tab active.
-    // Keep this bounded: LinkedIn's feed is infinite and can change on each
+    // Keep this bounded: LinkedIn's lists are infinite and can change on each
     // visit, but examining more screens avoids requiring manual scrolling.
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < screens; i++) {
       await capture();
       if (document.visibilityState === 'visible') break;
       const main = document.querySelector('main');
@@ -191,12 +197,12 @@ async function scanHome() {
       await new Promise(resolve => setTimeout(resolve, 2000));
     }
     await capture();
-    await chrome.runtime.sendMessage({ type: 'SCAN_HOME_COMPLETE' });
-  } finally { homeScanRunning = false; }
+    await chrome.runtime.sendMessage({ type: 'SCAN_SCROLL_COMPLETE' });
+  } finally { scrollScanRunning = false; }
 }
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message?.type === 'SCAN_HOME_START') {
-    scanHome().catch(() => {});
+  if (message?.type === 'SCAN_SCROLL_START') {
+    scanPage(message.screens).catch(() => {});
     sendResponse({ ok: true });
     return;
   }

@@ -195,10 +195,16 @@ test('scans several screens only in a background home-feed tab', async () => {
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'linkedin.js'), 'utf8'), context);
   context.countCapture = () => { captures++; };
   vm.runInContext('capture = async () => countCapture()', context);
-  await vm.runInContext('scanHome()', context);
+  await vm.runInContext('scanPage(20)', context);
   assert.equal(scrolls, 20);
   assert.equal(captures, 21);
-  assert.deepEqual(messages, ['SCAN_HOME_COMPLETE']);
+  assert.deepEqual(messages, ['SCAN_SCROLL_COMPLETE']);
+  context.location = { href: 'https://www.linkedin.com/in/example/recent-activity/all/', pathname: '/in/example/recent-activity/all/' };
+  await vm.runInContext('scanPage(5)', context);
+  assert.equal(scrolls, 25);
+  context.location = { href: 'https://www.linkedin.com/in/example/', pathname: '/in/example/' };
+  await vm.runInContext('scanPage(5)', context);
+  assert.equal(scrolls, 25, 'other pages are never scrolled');
 });
 
 test('does not scroll the checking tab if the user activates it', async () => {
@@ -214,7 +220,7 @@ test('does not scroll the checking tab if the user activates it', async () => {
   vm.createContext(context);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'linkedin.js'), 'utf8'), context);
   vm.runInContext('capture = async () => {}', context);
-  await vm.runInContext('scanHome()', context);
+  await vm.runInContext('scanPage(20)', context);
   assert.equal(scrolls, 0);
 });
 
