@@ -13,13 +13,21 @@
 #sf-workspace .sf-close,#sf-workspace .sf-actions button{border:0;background:transparent;color:#bca9ff;font:inherit;cursor:pointer}
 #sf-workspace .sf-list{height:100%;overflow:auto;padding:0 8px 14px}
 #sf-workspace .sf-day{margin:19px 12px 7px;color:#a8a8b4;font:700 11px system-ui;text-transform:uppercase;letter-spacing:.04em}
-#sf-workspace .sf-item{position:relative;display:block;width:100%;padding:13px 30px 13px 12px;border:0;border-bottom:1px solid #343434;border-radius:8px;background:transparent;color:#eee;text-align:left;font:14px/1.4 system-ui;cursor:pointer}
-#sf-workspace .sf-item:hover,#sf-workspace .sf-item-selected{background:#34343b}
+#sf-workspace .sf-item{position:relative;display:block;width:100%;padding:13px 46px 13px 12px;border:0;border-bottom:1px solid #343434;border-radius:8px;background:transparent;color:#eee;text-align:left;font:14px/1.4 system-ui;cursor:pointer}
+#sf-workspace .sf-row{position:relative}
+#sf-workspace .sf-row:hover .sf-item,#sf-workspace .sf-item-selected{background:#34343b}
 #sf-workspace .sf-item-unread .sf-preview{font-weight:700}
 #sf-workspace .sf-preview,#sf-workspace .sf-item-meta{display:block;overflow-wrap:anywhere}
 #sf-workspace .sf-item-meta{margin-top:7px;color:#aaaab6;font-size:12px}
 #sf-workspace .sf-dot{position:absolute;right:11px;bottom:16px;width:9px;height:9px;border-radius:50%;background:#a68aff}
-#sf-workspace .sf-dot[hidden]{display:none}
+#sf-workspace .sf-dot[hidden],#sf-workspace .sf-row:hover .sf-dot,#sf-workspace .sf-row:focus-within .sf-dot{display:none}
+#sf-workspace .sf-toggle{position:absolute;right:12px;bottom:13px;display:flex;align-items:center;justify-content:center;width:16px;height:16px;padding:0;border:1px solid #8a8a96;border-radius:50%;background:transparent;color:#8a8a96;font:700 10px/1 system-ui;cursor:pointer;opacity:0}
+#sf-workspace .sf-toggle::after{content:'';position:absolute;inset:-7px}
+#sf-workspace .sf-toggle:hover{border-color:#d0d0da;color:#d0d0da}
+#sf-workspace .sf-toggle-read,#sf-workspace .sf-toggle-read:hover{border-color:#a68aff;background:#a68aff;color:#1a1a1a}
+#sf-workspace .sf-toggle-read:hover{border-color:#bca9ff;background:#bca9ff}
+#sf-workspace .sf-row:hover .sf-toggle,#sf-workspace .sf-row:focus-within .sf-toggle{opacity:1}
+@media(hover:none){#sf-workspace .sf-toggle{opacity:1}#sf-workspace .sf-dot{display:none}}
 #sf-workspace .sf-detail{flex:1;overflow:auto;min-width:0;background:#171717}
 #sf-workspace .sf-full-post{max-width:820px;margin:0 auto;padding:52px 7% 80px}
 #sf-workspace .sf-full-post h1{margin:0 0 8px;font-size:28px;line-height:1.2}

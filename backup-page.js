@@ -22,7 +22,8 @@ document.querySelector('#export').addEventListener('click', async () => {
     const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' }));
     const link = document.createElement('a'); link.href = url; link.download = 'linkedin-feeder-backup.json';
     link.click(); setTimeout(() => URL.revokeObjectURL(url), 60000);
-    exportStatus.textContent = `Exported ${backup.sources.length} sources and ${backup.posts.length} posts. Keep the file private.`;
+    const skipped = (state.posts || []).length - backup.posts.length;
+    exportStatus.textContent = `Exported ${backup.sources.length} sources and ${backup.posts.length} posts${skipped ? `; skipped ${skipped} invalid posts` : ''}. Keep the file private.`;
   } catch (error) { exportStatus.textContent = error.message || 'Could not export sources.'; }
 });
 if (location.hash === '#import') document.querySelector('#backup-file').focus();

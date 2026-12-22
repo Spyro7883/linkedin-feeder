@@ -73,7 +73,7 @@
     const postUrl = getPostURL(card);
     const possibleMatches = postUrl && source ? posts.filter(p => p.authorUrl === source.url && root.PostView.identity(p) === root.PostView.identity({ url: postUrl })) : [];
     const top = root.PostView.latest(posts, people);
-    const inTop50 = possibleMatches.length ? top.some(item => item.id === root.PostView.identity(possibleMatches[0])) : null;
+    const inTop50 = possibleMatches.length ? top.some(item => item.members.includes(possibleMatches[0])) : null;
     return {
       cardCount: cards.length,
       followedSourceMatched: Boolean(source),

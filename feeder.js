@@ -138,7 +138,14 @@ async function render() {
     dot.setAttribute('aria-label', 'Unread');
     item.append(preview, meta, dot);
     item.onclick = async () => { selectedKey = key; await setRead(group, true); await render(); };
-    list.append(item);
+    // A separate button beside the item changes its state without opening it.
+    const toggle = document.createElement('button'); toggle.type = 'button'; toggle.className = 'sf-toggle';
+    if (isRead) toggle.classList.add('sf-toggle-read');
+    toggle.textContent = '✓'; toggle.title = isRead ? 'Mark unread' : 'Mark read';
+    toggle.setAttribute('aria-label', toggle.title);
+    toggle.onclick = async () => { await setRead(group, !isRead); await render(); };
+    const row = document.createElement('div'); row.className = 'sf-row';
+    row.append(item, toggle); list.append(row);
   }
   list.scrollTop = oldScroll;
   const selected = items.find(item => item.id === selectedKey);
@@ -155,15 +162,7 @@ async function render() {
   else { link.href = post.url; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = 'Open on LinkedIn'; }
   const mark = document.createElement('button'); mark.type = 'button'; mark.textContent = PostView.isRead(selected, readKeys) ? 'Mark unread' : 'Mark read';
   mark.onclick = async () => { await setRead(selected, !PostView.isRead(selected, readKeys)); await render(); };
-  const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = 'Remove';
-  remove.onclick = async () => {
-    const data = await chrome.storage.local.get('posts');
-    selectedKey = null;
-    const memberKeys = new Set(selected.members.map(PostView.key));
-    await chrome.storage.local.set({ posts: (data.posts || []).filter(p => !memberKeys.has(PostView.key(p))) });
-    await render();
-  };
-  actions.append(link, mark, remove); article.append(source, meta, content, actions); detail.append(article);
+  actions.append(link, mark); article.append(source, meta, content, actions); detail.append(article);
 }
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && (changes.posts || changes.people || changes.readKeys)) render();

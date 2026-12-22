@@ -54,6 +54,14 @@ test('sidebar opens a reading pane, marks a post read, and retains state when re
   const nav = find(sidebar, el => el.id === 'sf-nav'); assert.ok(nav);
   nav.listeners.click(); await flush();
   const dot = find(body, el => el.className === 'sf-dot'); assert.equal(dot.hidden, false);
+  const toggle = () => find(body, el => el.className === 'sf-toggle');
+  assert.equal(toggle().title, 'Mark read');
+  await toggle().onclick(); await flush();
+  assert.equal(find(body, el => el.className === 'sf-dot').hidden, true);
+  assert.equal(find(body, el => el.className === 'sf-content'), null, 'the toggle does not open the post');
+  assert.equal(toggle().title, 'Mark unread');
+  await toggle().onclick(); await flush();
+  assert.equal(find(body, el => el.className === 'sf-dot').hidden, false);
   const item = find(body, el => el.className === 'sf-item'); await item.onclick(); await flush();
   assert.equal(find(body, el => el.className === 'sf-dot').hidden, true);
   assert.equal(find(body, el => el.className === 'sf-content').textContent, 'Example post body');
@@ -61,4 +69,11 @@ test('sidebar opens a reading pane, marks a post read, and retains state when re
   assert.equal(data.readKeys[PostView.key(data.posts[1])], true);
   nav.listeners.click(); nav.listeners.click(); await flush();
   assert.equal(find(body, el => el.className === 'sf-dot').hidden, true);
+  assert.equal(find(body, el => el.className === 'sf-count').textContent, '', 'opening the post clears the notification');
+  assert.equal(find(body, el => el.textContent === 'Remove'), null);
+  data.posts.push({ ...data.posts[0], interaction: 'reacted' });
+  await chrome.storage.local.set({ posts: data.posts }); await flush();
+  assert.equal(find(body, el => el.className === 'sf-count').textContent, '', 'a later interaction does not notify again');
+  await find(body, el => el.textContent === 'Mark unread').onclick(); await flush();
+  assert.equal(find(body, el => el.className === 'sf-count').textContent, '1');
 });

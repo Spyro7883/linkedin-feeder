@@ -18,7 +18,7 @@ function postURL(card) {
   for (const link of card.querySelectorAll('a[href]')) {
     try {
       const u = new URL(link.href, location.href);
-      if (['www.linkedin.com', 'linkedin.com'].includes(u.hostname) && (/\/feed\/update\//.test(u.pathname) || /\/posts\//.test(u.pathname))) {
+      if (['www.linkedin.com', 'linkedin.com'].includes(u.hostname) && /^\/(?:feed\/update|posts)\/[^/]/.test(u.pathname)) {
         u.search = ''; u.hash = ''; return u.href;
       }
     } catch {}
@@ -101,7 +101,7 @@ async function capture() {
     let pageReady = false;
     for (const card of cards) {
       const body = card.querySelector('.feed-shared-update-v2__description, .update-components-text, .feed-shared-text, [class*="update-components-text"], [data-test-id="main-feed-activity-card__commentary"], [data-testid="expandable-text-box"]');
-      const text = (body?.innerText || body?.textContent || '').trim().slice(0, 4000);
+      const text = PostView.cleanText(body?.innerText || body?.textContent).slice(0, 4000);
       // Start the background home-feed scan even if the first batch of cards
       // has no usable post IDs. Later cards may contain recognizable posts.
       if (isHomeFeed && text) pageReady = true;
@@ -130,17 +130,22 @@ async function capture() {
       }
       identified++;
       if (!text) continue;
-      known.add(key);
-      if (!url.includes('#local-')) {
-        const oldKey = itemKey({ authorUrl: source.url, url: localPostURL(text), interaction: interaction?.type });
-        const index = updatedPosts.findIndex(post => itemKey(post) === oldKey);
-        if (index >= 0) {
-          updatedPosts[index] = { ...updatedPosts[index], url, ...(publishedAtApprox === null ? {} : { publishedAtApprox }) };
-          migratedKeys.push([oldKey, key]);
-          updated = true;
-          continue;
-        }
+      // The same post may already be saved with shorter text or without an ID.
+      const local = url.includes('#local-');
+      const isSame = post => post.authorUrl === source.url && (post.interaction || null) === (interaction?.type || null) &&
+        (local || post.url.includes('#local-')) && PostView.sameText(post.text, text);
+      const saved = [added, updatedPosts].find(posts => posts.some(isSame));
+      if (saved) {
+        const index = saved.findIndex(isSame);
+        const old = saved[index];
+        const next = { ...old };
+        if (text.length > PostView.cleanText(old.text).length) next.text = text;
+        if (publishedAtApprox !== null && (!local || !old.publishedAtApprox)) next.publishedAtApprox = publishedAtApprox;
+        if (!local) { next.url = url; migratedKeys.push([itemKey(old), key]); known.add(key); }
+        if (next.url !== old.url || next.text !== old.text || next.publishedAtApprox !== old.publishedAtApprox) { saved[index] = next; updated = true; }
+        continue;
       }
+      known.add(key);
       added.push({ url, author: source.name, authorUrl: source.url, interaction: interaction?.type || null, sourceActivity: Boolean(activityProfile && activityProfile.url !== explicitAuthor?.url), text, capturedAt: new Date().toISOString(), ...(publishedAtApprox === null ? {} : { publishedAtApprox }) });
     }
     const update = { linkedinDiagnostic: { at: Date.now(), cards: cards.length, identified, added: added.length, onActivityPage: Boolean(activityProfile) } };

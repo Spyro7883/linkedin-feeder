@@ -8,26 +8,56 @@
     try { const url = new URL(raw); url.search = ''; url.hash = ''; return url.href.replace(/\/$/, ''); }
     catch { return raw; }
   }
+  // LinkedIn's expand button is part of the text box, so its label can end up
+  // in the captured text. Remove it to keep one version of each post.
+  function cleanText(text) {
+    return (text || '').trim().replace(/\s*(?:…|\.\.\.)\s*(?:(?:see )?more|(?:vezi )?mai mult(?:e)?|(?:ver )?más)$/i, '').trim();
+  }
+  const normalizedCache = new Map();
+  function normalized(text) {
+    let value = normalizedCache.get(text);
+    if (value === undefined) {
+      value = cleanText(text).replace(/\s+/g, ' ');
+      if (normalizedCache.size > 1000) normalizedCache.clear();
+      normalizedCache.set(text, value);
+    }
+    return value;
+  }
+  // Used only when at least one copy has no LinkedIn ID. A shortened copy must
+  // be long enough for its beginning to identify the post.
+  function sameText(first, second) {
+    const a = normalized(first), b = normalized(second);
+    const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+    return short.length >= 20 && (short === long || (short.length >= 60 && long.startsWith(short)));
+  }
   function latest(posts, people, limit = 50) {
     const active = new Set(people.map(person => person.url));
     const grouped = new Map();
     for (const item of root.PostDate.sorted(posts.filter(post => active.has(post.authorUrl)))) {
       const id = identity(item.post);
-      const existing = grouped.get(id);
+      const local = root.PostDate.isLocal(item.post);
+      // Distinct LinkedIn IDs are never merged by text: they may be reposts.
+      const existing = grouped.get(id) || [...new Set(grouped.values())].find(group =>
+        (local || root.PostDate.isLocal(group.post)) && sameText(group.post.text, item.post.text));
       if (!existing) grouped.set(id, { ...item, id, members: [item.post] });
       else {
         existing.members.push(item.post);
-        if ((item.post.text || '').length > (existing.post.text || '').length) existing.post = item.post;
+        const url = root.PostDate.isLocal(existing.post) ? item.post.url : existing.post.url;
+        if (root.PostDate.isLocal(existing.post) && !local) { existing.id = id; grouped.set(id, existing); }
+        const longer = (item.post.text || '').length > (existing.post.text || '').length ? item.post : existing.post;
+        existing.post = longer.url === url ? longer : { ...longer, url };
         if (existing.timestamp === null && item.timestamp !== null) existing.timestamp = item.timestamp;
       }
     }
-    return [...grouped.values()].slice(0, limit);
+    return [...new Set(grouped.values())].slice(0, limit);
   }
-  function isRead(item, readKeys = {}) { return item.members.every(post => Boolean(readKeys[key(post)])); }
+  // Opening a post once is enough. Another copy or interaction found later must
+  // not turn it into a new notification.
+  function isRead(item, readKeys = {}) { return item.members.some(post => Boolean(readKeys[key(post)])); }
   function unread(items, readKeys = {}) {
     return items.reduce((count, item) => count + (isRead(item, readKeys) ? 0 : 1), 0);
   }
-  const utils = { key, identity, latest, isRead, unread };
+  const utils = { key, identity, latest, isRead, unread, cleanText, sameText };
   if (typeof module !== 'undefined' && module.exports) {
     root.PostDate = root.PostDate || require('./post-date.js');
     module.exports = utils;

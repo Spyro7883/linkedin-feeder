@@ -38,7 +38,14 @@
   function postKey(post) { return JSON.stringify(post.interaction ? [post.authorUrl, post.url, post.interaction] : [post.authorUrl, post.url]); }
   function validatePosts(input) {
     if (!Array.isArray(input) || input.length > 500) throw new Error('Invalid post list.');
-    return input.map(post => {
+    return input.map(validatePost);
+  }
+  // One damaged record in storage must not block every backup and import.
+  // Imported files are still validated strictly.
+  function usable(input, validate) {
+    return (Array.isArray(input) ? input : []).flatMap(entry => { try { return [validate(entry)]; } catch { return []; } });
+  }
+  function validatePost(post) {
       if (!post || typeof post !== 'object' || Array.isArray(post)) throw new Error('Invalid post.');
       const source = root.SourceUtils.parseSource(post.authorUrl);
       let url;
@@ -48,7 +55,6 @@
       if (typeof post.text !== 'string' || post.text.length > 4000 || typeof post.author !== 'string' || post.author.length > 200 || (post.interaction != null && !['commented', 'reacted', 'reposted'].includes(post.interaction)) || (post.capturedAt != null && (typeof post.capturedAt !== 'string' || post.capturedAt.length > 64))) throw new Error('Invalid post contents.');
       if (post.publishedAtApprox != null && (!Number.isSafeInteger(post.publishedAtApprox) || post.publishedAtApprox < 0)) throw new Error('Invalid publication date.');
       return { url: post.url, author: post.author, authorUrl: source.url, interaction: post.interaction || null, sourceActivity: Boolean(post.sourceActivity), text: post.text, ...(post.capturedAt ? { capturedAt: post.capturedAt } : {}), ...(post.publishedAtApprox == null ? {} : { publishedAtApprox: post.publishedAtApprox }) };
-    });
   }
   function validateReadKeys(input, posts) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid read state.');
@@ -60,7 +66,7 @@
     return result;
   }
   function createFull({ people = [], posts = [], readKeys = {} }) {
-    const validPosts = validatePosts(posts);
+    const validPosts = usable(posts, validatePost).slice(0, 500);
     return { format: 'linkedin-feeder-backup', version: 2, exportedAt: new Date().toISOString(), sources: validateSources(people), posts: validPosts, readKeys: validateReadKeys(readKeys, validPosts) };
   }
   function parseFull(text) {
@@ -74,7 +80,7 @@
   }
   function mergeFull(current, incoming) {
     const sourceResult = merge(current.people || [], incoming.sources);
-    const currentPosts = validatePosts(current.posts || []);
+    const currentPosts = usable(current.posts, validatePost);
     const incomingPosts = validatePosts(incoming.posts);
     const seen = new Set(currentPosts.map(postKey));
     const addedPosts = [];

@@ -39,3 +39,11 @@ test('full backup restores posts and read state and accepts old source backups',
   assert.equal(currentUnread.readKeys[key], undefined);
   assert.throws(() => Backup.parseFull(JSON.stringify({ ...snapshot, posts: [{ ...post, url: 'https://other.example/post' }] })));
 });
+
+test('skips a damaged stored post without blocking backup or import', () => {
+  const good = { author: 'Example', authorUrl: original[0].url, url: 'https://www.linkedin.com/posts/example/', text: 'Example text' };
+  const bad = { ...good, url: 'https://www.linkedin.com/company/acme/posts/' };
+  const snapshot = Backup.createFull({ people: original, posts: [bad, good] });
+  assert.deepEqual(snapshot.posts.map(post => post.url), [good.url]);
+  assert.equal(Backup.mergeFull({ people: original, posts: [bad] }, Backup.parseFull(JSON.stringify(snapshot))).posts.length, 1);
+});

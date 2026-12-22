@@ -40,7 +40,8 @@ test('merges the same post and its repost without losing sources or read status'
   assert.equal(items.length, 1);
   assert.equal(items[0].members.length, 3);
   assert.equal(items[0].post.text, repost.text);
-  assert.equal(isRead(items[0], { [key(first)]: true }), false);
+  assert.equal(isRead(items[0]), false);
+  assert.equal(isRead(items[0], { [key(first)]: true }), true);
   assert.equal(isRead(items[0], { [key(first)]: true, [key(repost)]: true, [key(secondSource)]: true }), true);
 });
 
@@ -49,4 +50,19 @@ test('groups permalink and activity URL variants by LinkedIn ID', () => {
   const id = first.url.match(/activity:(\d+)/)[1];
   const variant = { ...first, url: `https://www.linkedin.com/posts/example_activity-${id}-xyz/`, interaction: 'reacted' };
   assert.equal(latest([first, variant], people).length, 1);
+});
+
+test('merges linkless copies by text but keeps posts with distinct IDs', () => {
+  const text = 'This is the beginning of a long example post that is certainly longer than sixty characters.';
+  const real = { ...makePost(1), text };
+  const local = { authorUrl: source, url: 'https://www.linkedin.com/feed/#local-0123456789abcdef', text: `${text} The rest.` };
+  const labelled = { ...local, url: 'https://www.linkedin.com/feed/#local-0123456789abcdee', text: `${text}… more` };
+  for (const posts of [[real, local, labelled], [{ ...local, publishedAtApprox: Date.UTC(2025, 5, 1) }, real, labelled]]) {
+    const items = latest(posts, people);
+    assert.equal(items.length, 1);
+    assert.equal(items[0].members.length, 3);
+    assert.equal(items[0].post.url, real.url);
+    assert.equal(items[0].post.text, local.text);
+  }
+  assert.equal(latest([real, { ...makePost(2), text }], people).length, 2);
 });

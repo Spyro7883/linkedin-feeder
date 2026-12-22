@@ -11,6 +11,16 @@
     async function status(message) {
       await api.storage.local.set({ autoBackupStatus: { message, at: Date.now() } });
     }
+    // Reloading a temporary add-on starts with empty storage. Give each
+    // installation its own file so it cannot overwrite an earlier full backup.
+    async function backupFilename() {
+      let { autoBackupFile } = await api.storage.local.get('autoBackupFile');
+      if (!autoBackupFile) {
+        autoBackupFile = `automatic-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+        await api.storage.local.set({ autoBackupFile });
+      }
+      return `linkedin-feeder-backups/${autoBackupFile}`;
+    }
     async function save() {
       if (running) { await schedule(); return; }
       running = true;
@@ -19,12 +29,14 @@
         // Never replace the last useful copy with an empty list.
         if (!people.length && !posts.length) return;
         const snapshot = backup.createFull({ people, posts, readKeys });
+        const skipped = posts.length - snapshot.posts.length;
+        const filename = await backupFilename();
         // Firefox denies data: URLs in downloads.download; background pages can
         // instead create an extension-owned blob URL for the local JSON file.
         const url = URL.createObjectURL(new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json' }));
         let id;
         try {
-          id = await api.downloads.download({ url, filename: 'linkedin-feeder-backups/automatic-backup.json', conflictAction: 'overwrite', saveAs: false });
+          id = await api.downloads.download({ url, filename, conflictAction: 'overwrite', saveAs: false });
         } catch (error) { URL.revokeObjectURL(url); throw error; }
         objectUrls.set(id, url);
         latestDownloadId = id;
@@ -33,7 +45,7 @@
         const [item] = await api.downloads.search({ id });
         if (item?.state === 'complete' || item?.state === 'interrupted') {
           release(id);
-          if (item.state === 'complete') await status(`Automatic backup saved (${snapshot.sources.length} sources, ${snapshot.posts.length} posts).`);
+          if (item.state === 'complete') await status(`Automatic backup saved (${snapshot.sources.length} sources, ${snapshot.posts.length} posts${skipped ? `; skipped ${skipped} invalid` : ''}).`);
           else await status('Automatic backup failed. Use Export backup and check download settings.');
         }
       } catch (error) {
