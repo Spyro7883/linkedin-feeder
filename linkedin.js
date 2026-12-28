@@ -144,6 +144,7 @@ function relativePostDate(card, body, now = Date.now()) {
 }
 // Some feed cards expose no post ID at all. The marker is only a local key,
 // not a LinkedIn post URL; use the visible text to identify the saved item.
+// Two different 32-bit hashes of the text together give its 16-digit key.
 function localPostURL(text) {
   const normalized = text.replace(/\s+/g, ' ').trim();
   let a = 2166136261, b = 2246822519;
@@ -153,112 +154,218 @@ function localPostURL(text) {
   }
   return `https://www.linkedin.com/feed/#local-${(a >>> 0).toString(16).padStart(8, '0')}${(b >>> 0).toString(16).padStart(8, '0')}`;
 }
-let timer = null;
-let running = false;
-let queued = false;
+
+// ---- Capturing the posts on this page ----
+
+// Capture runs again whenever LinkedIn changes the page, but never twice at
+// once: a change during a run starts one more run after it.
+let captureTimer = null;
+let captureRunning = false;
+let captureQueued = false;
+
 async function capture() {
-  if (running) { queued = true; return; }
-  running = true;
+  if (captureRunning) { captureQueued = true; return; }
+  captureRunning = true;
   try {
-    const { people = [], posts = [] } = await chrome.storage.local.get(['people', 'posts']);
-    const known = new Set(posts.map(PostView.key));
-    const added = [];
-    const updatedPosts = [...posts];
-    const migratedKeys = [];
-    readPagePostIds();
-    const cards = document.querySelectorAll(LinkedInPage.CARD_SELECTOR);
-    const parsedPage = LinkedInPage.listedSource(location);
-    let activityProfile = parsedPage ? people.find(p => p.url === parsedPage.url) : null;
-    const isHomeFeed = /^\/feed\/?$/i.test(location.pathname);
-    if (activityProfile?.nameIsPlaceholder) {
-      const name = pageName();
-      if (name) {
-        const fresh = await chrome.storage.local.get('people');
-        const current = (fresh.people || []).find(p => p.url === activityProfile.url);
-        if (current?.nameIsPlaceholder) {
-          const updated = (fresh.people || []).map(p => p.url === current.url ? { ...p, name, nameIsPlaceholder: false } : p);
-          await chrome.storage.local.set({ people: updated });
-          activityProfile = { ...activityProfile, name, nameIsPlaceholder: false };
-        }
-      }
-    }
-    let identified = 0;
-    let pageReady = false;
-    const listInteraction = activityProfile && pageInteraction();
-    for (const card of cards) {
-      // A comment or quoted post inside a card is not a post of its own.
-      if (!cardKeys(card).size && card.closest?.('[componentkey*="update-card-focus"]')) continue;
-      const body = card.querySelector(LinkedInPage.BODY_SELECTOR);
-      const text = PostView.cleanText(body?.innerText || body?.textContent).slice(0, 4000);
-      // Start the background home-feed scan even if the first batch of cards
-      // has no usable post IDs. Later cards may contain recognizable posts.
-      if (isHomeFeed && text) pageReady = true;
-      const interaction = listInteraction ? { type: listInteraction, person: activityProfile } : Interactions.detect(card, people);
-      const explicitAuthor = LinkedInPage.followedAuthor(card, people, location.href);
-      // When no author link is present, identify only the profile activity page,
-      // not the author of the underlying post (which may be a repost).
-      const source = interaction?.person || activityProfile || explicitAuthor;
-      if (!source) continue;
-      // When LinkedIn omits the post ID, capture only a card matched to a
-      // followed author, source page, or explicitly recognized interaction.
-      const visibleURL = visiblePostURL(card);
-      const url = pagePostURL(card) || visibleURL || (text.length >= 20 ? localPostURL(text) : '');
-      if (!url) continue;
-      if (activityProfile && text) pageReady = true;
-      const key = PostView.key({ authorUrl: source.url, url, interaction: interaction?.type });
-      const publishedAtApprox = relativePostDate(card, body);
-      if (known.has(key)) {
-        const index = updatedPosts.findIndex(post => PostView.key(post) === key);
-        if (index >= 0 && !updatedPosts[index].publishedAtApprox && publishedAtApprox !== null) {
-          updatedPosts[index] = { ...updatedPosts[index], publishedAtApprox };
-        }
-        continue;
-      }
-      identified++;
-      if (!text) continue;
-      // The same post may already be saved with shorter text, without an ID, or
-      // by an earlier version with the visible link.
-      const local = url.includes('#local-');
-      const isSame = post => post.authorUrl === source.url && (post.interaction || null) === (interaction?.type || null) &&
-        (local || post.url.includes('#local-') || post.url === visibleURL) && PostView.sameText(post.text, text);
-      const saved = [added, updatedPosts].find(posts => posts.some(isSame));
-      if (saved) {
-        const index = saved.findIndex(isSame);
-        const old = saved[index];
-        const next = { ...old };
-        if (text.length > PostView.cleanText(old.text).length) next.text = text;
-        if (publishedAtApprox !== null && (!local || !old.publishedAtApprox)) next.publishedAtApprox = publishedAtApprox;
-        if (!local) { next.url = url; migratedKeys.push([PostView.key(old), key]); known.add(key); }
-        if (next.url !== old.url || next.text !== old.text || next.publishedAtApprox !== old.publishedAtApprox) saved[index] = next;
-        continue;
-      }
-      known.add(key);
-      added.push({ url, author: source.name, authorUrl: source.url, interaction: interaction?.type || null, sourceActivity: Boolean(activityProfile && activityProfile.url !== explicitAuthor?.url), text, capturedAt: new Date().toISOString(), ...(publishedAtApprox === null ? {} : { publishedAtApprox }) });
-    }
-    const update = { linkedinDiagnostic: { at: Date.now(), cards: cards.length, identified, added: added.length, onActivityPage: Boolean(activityProfile) } };
-    // Skip unchanged lists, including when a found post is too old to be kept.
-    const kept = PostView.keepNewest([...added, ...updatedPosts]);
-    if (kept.length !== posts.length || kept.some((post, index) => post !== posts[index])) update.posts = kept;
-    if (migratedKeys.length) {
-      const { readKeys = {} } = await chrome.storage.local.get('readKeys');
-      const next = { ...readKeys };
-      for (const [oldKey, newKey] of migratedKeys) if (next[oldKey]) { next[newKey] = true; delete next[oldKey]; }
-      update.readKeys = next;
-    }
-    await chrome.storage.local.set(update);
-    if (pageReady) chrome.runtime.sendMessage({ type: 'SCAN_PAGE_READY' }).catch(() => {});
+    await captureCards();
   } catch (error) {
-    await chrome.storage.local.set({ linkedinDiagnostic: { at: Date.now(), error: String(error.message || error).slice(0, 200) } }).catch(() => {});
+    const message = String(error.message || error).slice(0, 200);
+    await chrome.storage.local.set({ linkedinDiagnostic: { at: Date.now(), error: message } }).catch(() => {});
   } finally {
-    running = false;
-    if (queued) { queued = false; schedule(); }
+    captureRunning = false;
+    if (captureQueued) { captureQueued = false; schedule(); }
   }
 }
+
 // Do not reset the timer on every mutation: LinkedIn changes continuously.
 function schedule() {
-  if (timer !== null) return;
-  timer = setTimeout(() => { timer = null; capture(); }, 1200);
+  if (captureTimer !== null) return;
+  captureTimer = setTimeout(() => { captureTimer = null; capture(); }, 1200);
 }
+
+// Save the posts of followed sources from the cards on this page.
+async function captureCards() {
+  const { people = [], posts = [] } = await chrome.storage.local.get(['people', 'posts']);
+  const changes = startChanges(posts);
+  readPagePostIds();
+  const cards = document.querySelectorAll(LinkedInPage.CARD_SELECTOR);
+  const page = await describePage(people);
+  let pageReady = false;
+  for (const card of cards) {
+    const found = readCard(card, people, page);
+    if (!found) continue;
+    // Start the background home-feed scan even if the first batch of cards
+    // has no usable post IDs. Later cards may contain recognizable posts.
+    if (page.isHomeFeed && found.text) pageReady = true;
+    if (!found.post) continue;
+    if (page.source && found.text) pageReady = true;
+    savePost(changes, found.post, found.visibleURL);
+  }
+  await saveChanges(changes, posts, cards.length, Boolean(page.source));
+  // Tell a background check that this page has shown its posts.
+  if (pageReady) chrome.runtime.sendMessage({ type: 'SCAN_PAGE_READY' }).catch(() => {});
+}
+
+// The followed source whose posts this page lists, if any, and the
+// interaction its list shows (a profile's reactions or comments).
+async function describePage(people) {
+  const listed = LinkedInPage.listedSource(location);
+  let source = (listed && people.find(person => person.url === listed.url)) || null;
+  if (source?.nameIsPlaceholder) source = await savePageName(source);
+  return {
+    source,
+    interaction: source ? pageInteraction() : null,
+    isHomeFeed: /^\/feed\/?$/i.test(location.pathname)
+  };
+}
+
+// A source added by its URL has a placeholder name until its page is opened.
+// Save the name from the page title, unless it was changed meanwhile.
+async function savePageName(source) {
+  const name = pageName();
+  if (!name) return source;
+  const people = (await chrome.storage.local.get('people')).people || [];
+  const current = people.find(person => person.url === source.url);
+  if (!current?.nameIsPlaceholder) return source;
+  const renamed = people.map(person => person.url === current.url ? { ...person, name, nameIsPlaceholder: false } : person);
+  await chrome.storage.local.set({ people: renamed });
+  return { ...source, name, nameIsPlaceholder: false };
+}
+
+// What one card shows: null for a card inside another card; otherwise its text
+// and, if it belongs to a followed source and can be identified, its post.
+function readCard(card, people, page) {
+  // A comment or quoted post inside a card is not a post of its own.
+  if (!cardKeys(card).size && card.closest?.('[componentkey*="update-card-focus"]')) return null;
+  const body = card.querySelector(LinkedInPage.BODY_SELECTOR);
+  const text = PostView.cleanText(body?.innerText || body?.textContent).slice(0, 4000);
+  const interaction = page.interaction
+    ? { type: page.interaction, person: page.source }
+    : Interactions.detect(card, people);
+  const author = LinkedInPage.followedAuthor(card, people, location.href);
+  // When no author link is present, identify only the profile activity page,
+  // not the author of the underlying post (which may be a repost).
+  const source = interaction?.person || page.source || author;
+  if (!source) return { text, post: null };
+  // When LinkedIn omits the post ID, capture only a card matched to a
+  // followed author, source page, or explicitly recognized interaction.
+  const visibleURL = visiblePostURL(card);
+  const url = pagePostURL(card) || visibleURL || (text.length >= 20 ? localPostURL(text) : '');
+  if (!url) return { text, post: null };
+  const post = {
+    url,
+    author: source.name,
+    authorUrl: source.url,
+    interaction: interaction?.type || null,
+    // Listed on the source's own page without being linked to it as the
+    // author, such as a repost.
+    sourceActivity: Boolean(page.source && page.source.url !== author?.url),
+    text,
+    publishedAtApprox: relativePostDate(card, body)
+  };
+  return { text, post, visibleURL };
+}
+
+// The saved posts while one capture runs. They are written once, at the end.
+function startChanges(posts) {
+  return {
+    saved: [...posts], // Saved posts; a better copy can replace one.
+    added: [], // Posts found for the first time on this page.
+    keys: new Set(posts.map(PostView.key)),
+    movedReadKeys: [], // [old key, new key] for posts that got their real link.
+    identified: 0 // Cards of followed sources not yet saved under their key.
+  };
+}
+
+// Save the post of one card, or improve the copy already saved.
+function savePost(changes, post, visibleURL) {
+  const key = PostView.key(post);
+  if (changes.keys.has(key)) {
+    addMissingDate(changes.saved, key, post.publishedAtApprox);
+    return;
+  }
+  changes.identified++;
+  if (!post.text) return;
+  if (improveSavedCopy(changes, post, key, visibleURL)) return;
+  changes.keys.add(key);
+  changes.added.push(newRecord(post));
+}
+
+// A post saved before its date could be read gets the date now.
+function addMissingDate(posts, key, publishedAtApprox) {
+  const index = posts.findIndex(post => PostView.key(post) === key);
+  if (index >= 0 && !posts[index].publishedAtApprox && publishedAtApprox !== null) {
+    posts[index] = { ...posts[index], publishedAtApprox };
+  }
+}
+
+// The same post may already be saved with shorter text, without an ID, or by
+// an earlier version with the visible link. Update that copy and return true;
+// return false when there is none.
+function improveSavedCopy(changes, post, key, visibleURL) {
+  const cardIsLocal = PostDate.isLocal(post);
+  const isSameCopy = saved => saved.authorUrl === post.authorUrl &&
+    (saved.interaction || null) === post.interaction &&
+    (cardIsLocal || PostDate.isLocal(saved) || saved.url === visibleURL) &&
+    PostView.sameText(saved.text, post.text);
+  const list = [changes.added, changes.saved].find(posts => posts.some(isSameCopy));
+  if (!list) return false;
+  const index = list.findIndex(isSameCopy);
+  const old = list[index];
+  const next = { ...old };
+  if (post.text.length > PostView.cleanText(old.text).length) next.text = post.text;
+  // A date read next to a real post ID is better than one beside a local key.
+  if (post.publishedAtApprox !== null && (!cardIsLocal || !old.publishedAtApprox)) {
+    next.publishedAtApprox = post.publishedAtApprox;
+  }
+  // The card has the post's real link: replace the local key or the old link,
+  // and keep the read state under the new key.
+  if (!cardIsLocal) {
+    next.url = post.url;
+    changes.movedReadKeys.push([PostView.key(old), key]);
+    changes.keys.add(key);
+  }
+  if (next.url !== old.url || next.text !== old.text || next.publishedAtApprox !== old.publishedAtApprox) {
+    list[index] = next;
+  }
+  return true;
+}
+
+// A new saved post: the card's post and the time it was found.
+function newRecord({ publishedAtApprox, ...post }) {
+  return {
+    ...post,
+    capturedAt: new Date().toISOString(),
+    ...(publishedAtApprox === null ? {} : { publishedAtApprox })
+  };
+}
+
+// Write all changes in one storage update, with a summary for the popup.
+async function saveChanges(changes, posts, cardCount, onActivityPage) {
+  const update = {
+    linkedinDiagnostic: {
+      at: Date.now(), cards: cardCount, identified: changes.identified, added: changes.added.length, onActivityPage
+    }
+  };
+  // Skip unchanged lists, including when a found post is too old to be kept.
+  const kept = PostView.keepNewest([...changes.added, ...changes.saved]);
+  if (kept.length !== posts.length || kept.some((post, index) => post !== posts[index])) update.posts = kept;
+  if (changes.movedReadKeys.length) update.readKeys = await moveReadState(changes.movedReadKeys);
+  await chrome.storage.local.set(update);
+}
+
+// A post that got its real link stays read under its new key.
+async function moveReadState(moves) {
+  const { readKeys = {} } = await chrome.storage.local.get('readKeys');
+  const next = { ...readKeys };
+  for (const [oldKey, newKey] of moves) {
+    if (next[oldKey]) { next[newKey] = true; delete next[oldKey]; }
+  }
+  return next;
+}
+
+// ---- Background checks and diagnostics ----
+
 new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
 let scrollScanRunning = false;
 async function scanPage(screens) {
