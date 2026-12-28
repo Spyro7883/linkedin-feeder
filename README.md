@@ -10,11 +10,11 @@ An experimental browser extension that saves posts from selected LinkedIn source
 2. Select **Load Temporary Add-on**, then choose `manifest.json` from this folder.
 3. Open the extensions menu and select **My LinkedIn Feed for Feeder**.
 
-Firefox removes temporary add-ons when it closes. You must load the extension again after restarting Firefox. Automatic backup files can be imported after reloading the extension; see Backups below.
+Firefox removes temporary add-ons, together with their saved sources and posts, when it closes. After restarting Firefox, load the extension again and import the latest automatic backup; see Backups below. **Reload** in `about:debugging` keeps the saved data. To keep the extension installed, use a signed package; see below.
 
 ### Permanent Firefox installation
 
-Release Firefox requires an add-on signed by Mozilla. To prepare an unlisted package for self-distribution, run `python build_firefox.py` from this folder. It creates a ZIP in the workspace `outputs` folder. Submit the ZIP to the Mozilla Add-ons Developer Hub using the **On your own / unlisted** distribution option, then download and install the signed `.xpi` after Mozilla approves it. The unsigned ZIP is not directly installable as a permanent Firefox add-on. An unlisted submission is not publicly listed, but Mozilla receives the extension source for review.
+Release Firefox requires an add-on signed by Mozilla. To prepare an unlisted package for self-distribution, run `python build_firefox.py` from this folder. It creates a ZIP in the `outputs` folder two levels above this one. Submit the ZIP to the Mozilla Add-ons Developer Hub using the **On your own / unlisted** distribution option, then download and install the signed `.xpi` after Mozilla approves it. The unsigned ZIP is not directly installable as a permanent Firefox add-on. An unlisted submission is not publicly listed, but Mozilla receives the extension source for review.
 
 The build assigns a stable Firefox add-on ID in the package, without changing the temporary add-on's manifest. Keep that ID stable for future signed versions. Update the version before rebuilding and signing a subsequent release. An unlisted version has no automatic update service configured; future versions must be signed and installed again.
 
@@ -39,11 +39,13 @@ You can also open a selected person's LinkedIn activity page and scroll through 
 
 ## Backups
 
-In Firefox, changes to sources, saved posts, or read status are grouped and saved at most once per hour in `Downloads/linkedin-feeder-backups/automatic-backup-<date>.json`. Each installation of the extension updates its own file, so reloading a temporary add-on does not overwrite an earlier backup. Older files are not removed; delete them manually when no longer needed. The first automatic backup is scheduled within an hour of loading the extension with data. Firefox may still show each hourly save in its download history. The popup reports success or failure. Files include source URLs, post text and read state, so keep them private.
+In Firefox, changes to sources, saved posts, or read status are grouped and saved at most once per hour in `Downloads/linkedin-feeder-backups`, in one file for each day of the week: `automatic-backup-1-monday.json` to `automatic-backup-7-sunday.json`. During a day, each save replaces that day's file; a week later, the same day replaces it again. The folder therefore holds the last seven days of use, and the extension never deletes a file. The first automatic backup is scheduled within an hour of loading the extension with data. Firefox may still show each hourly save in its download history. The popup reports success or failure and the file name. Files include source URLs, post text and read state, so keep them private. Files named `automatic-backup-<date and time>.json` were written by earlier versions, one per installation; delete them once you no longer need them.
 
 Changes since the last backup may be lost if the temporary extension is removed or Firefox closes before the next backup. Use **Export backup** for an immediate copy before closing Firefox.
 
-After reinstalling, select **Import backup** and choose a suitable file. After reloading a temporary add-on, this is usually the file from the previous installation. Imports merge sources and posts. Existing posts keep their current read or unread state; newly imported posts use the backed-up state. Up to 500 posts are retained; when there are more, the oldest by estimated publication date are dropped. Source-only version 1 backups remain importable. **Export backup** also provides a manual copy. This is not cloud sync. Automatic backup starts only after the updated extension is loaded and Firefox grants its downloads permission. Chrome and Edge service workers do not currently support automatic backup; use manual export there.
+A new installation starts without data and saves no backup until it has sources or posts. Import your backup before adding sources: otherwise the next save replaces that day's file with the shorter list. The files of the other six days are kept.
+
+After reinstalling, select **Import backup** and choose the most recent file, usually today's or yesterday's. Imports merge sources and posts. Existing posts keep their current read or unread state; newly imported posts use the backed-up state. Up to 500 posts are retained; when there are more, the oldest by estimated publication date are dropped. Source-only version 1 backups remain importable. **Export backup** also provides a manual copy. This is not cloud sync. Automatic backup starts only after the updated extension is loaded and Firefox grants its downloads permission. Chrome and Edge service workers do not currently support automatic backup; use manual export there.
 
 ## Automatic checks
 
