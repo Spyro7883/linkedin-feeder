@@ -173,11 +173,12 @@ api.alarms.onAlarm.addListener(alarm => {
     if (scanJob?.pending) return finishPending(scanJob.pending.tabId, false);
   }).catch(error => setStatus(`Error: ${String(error.message || error)}`));
 });
-api.runtime.onInstalled.addListener(() => {
-  // An extension reload may interrupt a pending job. Avoid closing any stale tab.
-  api.storage.local.set({ scanJob: { running: false, queue: [], pending: null, checked: 0, failed: 0 } }).then(schedulePeriodic);
-});
-api.runtime.onStartup.addListener(() => {
-  api.storage.local.set({ scanJob: { running: false, queue: [], pending: null, checked: 0, failed: 0 } }).then(schedulePeriodic);
-});
+// After an update or a browser restart, a check that was running cannot go on.
+// Forget it, but leave any tab it opened alone rather than close the wrong tab.
+async function resetScanJob() {
+  await api.storage.local.set({ scanJob: { running: false, queue: [], pending: null, checked: 0, failed: 0 } });
+  await schedulePeriodic();
+}
+api.runtime.onInstalled.addListener(resetScanJob);
+api.runtime.onStartup.addListener(resetScanJob);
 schedulePeriodic().catch(error => setStatus(`Scheduling error: ${String(error.message || error)}`));

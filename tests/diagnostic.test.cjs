@@ -27,6 +27,8 @@ test('diagnostic reports structure without exporting names, profile links, or po
     Interactions: { detect: () => ({ type: 'reacted' }), typeOf: require('../interactions.js').typeOf }
   };
   vm.createContext(context);
+  // Load the shared page helpers into the same page first, as the browser does.
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'linkedin-page.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'diagnostic.js'), 'utf8'), context);
   const result = context.InteractionDiagnostic.inspect(document, [{ url: person }]);
   const exported = JSON.stringify(result);
@@ -55,6 +57,8 @@ test('visible post diagnostic reports recognition and saved state without conten
   const doc = { querySelectorAll: () => [card] };
   const context = { URL, innerHeight: 800, innerWidth: 1200, SourceUtils, PostView, PostDate: require('../post-date.js'), Interactions: { detect: () => null } };
   vm.createContext(context);
+  // Load the shared page helpers into the same page first, as the browser does.
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'linkedin-page.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'diagnostic.js'), 'utf8'), context);
   const result = context.InteractionDiagnostic.inspectPost(doc, [{ url: person, name: 'Private Person' }], [{ authorUrl: person, url, text: body.textContent }], () => url, { href: 'https://www.linkedin.com/feed/', pathname: '/feed/' });
   assert.equal(result.followedSourceMatched, true);

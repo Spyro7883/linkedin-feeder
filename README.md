@@ -77,6 +77,7 @@ Run the background-check tests with Node.js:
 ```sh
 node tests/background.test.cjs
 node tests/capture.test.cjs
+node tests/linkedin-page.test.cjs
 node tests/post-date.test.cjs
 node tests/post-view.test.cjs
 node tests/reader-ui.test.cjs

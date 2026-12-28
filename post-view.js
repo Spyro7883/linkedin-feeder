@@ -1,10 +1,17 @@
 (function (root) {
-  function key(post) { return JSON.stringify(post.interaction ? [post.authorUrl, post.url, post.interaction] : [post.authorUrl, post.url]); }
+  // Storage keeps at most this many posts.
+  const MAX_SAVED_POSTS = 500;
+  // One saved record: the same post can be saved once per followed source and
+  // interaction. Read state is stored under this key, so its format must stay.
+  function key(post) {
+    return JSON.stringify(post.interaction ? [post.authorUrl, post.url, post.interaction] : [post.authorUrl, post.url]);
+  }
+  // The post itself, whoever it was saved for.
   function identity(post) {
     const raw = typeof post.url === 'string' ? post.url : '';
     if (root.PostDate.isLocal(post)) return raw;
-    const match = raw.match(/(?:urn:li:(activity|share|ugcPost):|[-_/](activity|share|ugcPost)-)(\d{19})(?!\d)/i);
-    if (match) return `${(match[1] || match[2]).toLowerCase()}:${match[3]}`;
+    const id = root.PostDate.findPostId(raw);
+    if (id) return `${id.type}:${id.digits}`;
     try { const url = new URL(raw); url.search = ''; url.hash = ''; return url.href.replace(/\/$/, ''); }
     catch { return raw; }
   }
@@ -32,7 +39,7 @@
   }
   // Drop the oldest posts when storage is full, whatever order they were found
   // in. Without a publication date, use the time the post was saved.
-  function keepNewest(posts, limit = 500) {
+  function keepNewest(posts, limit = MAX_SAVED_POSTS) {
     if (posts.length <= limit) return posts;
     const age = post => root.PostDate.estimate(post) ?? (Date.parse(post.capturedAt) || 0);
     const kept = new Set(posts.map((post, index) => ({ index, time: age(post) }))
@@ -66,7 +73,7 @@
   function unread(items, readKeys = {}) {
     return items.reduce((count, item) => count + (isRead(item, readKeys) ? 0 : 1), 0);
   }
-  const utils = { key, identity, latest, isRead, unread, cleanText, sameText, keepNewest };
+  const utils = { MAX_SAVED_POSTS, key, identity, latest, isRead, unread, cleanText, sameText, keepNewest };
   if (typeof module !== 'undefined' && module.exports) {
     root.PostDate = root.PostDate || require('./post-date.js');
     module.exports = utils;

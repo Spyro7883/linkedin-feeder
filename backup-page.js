@@ -19,9 +19,7 @@ document.querySelector('#export').addEventListener('click', async () => {
     const state = await chrome.storage.local.get(['people', 'posts', 'readKeys', 'lastScanAt']);
     if (!(state.people || []).length && !(state.posts || []).length) throw new Error('There is nothing to export.');
     const backup = SourceBackup.createFull(state);
-    const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' }));
-    const link = document.createElement('a'); link.href = url; link.download = 'linkedin-feeder-backup.json';
-    link.click(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+    downloadJSON(backup, 'linkedin-feeder-backup.json');
     const skipped = (state.posts || []).length - backup.posts.length;
     exportStatus.textContent = `Exported ${backup.sources.length} sources and ${backup.posts.length} posts${skipped ? `; skipped ${skipped} invalid posts` : ''}. Keep the file private.`;
   } catch (error) { exportStatus.textContent = error.message || 'Could not export sources.'; }

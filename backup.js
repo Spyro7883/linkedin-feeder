@@ -35,9 +35,8 @@
     return { sources: result, added: result.length - current.length };
   }
   const MAX_BACKUP_SIZE = 10 * 1024 * 1024;
-  function postKey(post) { return JSON.stringify(post.interaction ? [post.authorUrl, post.url, post.interaction] : [post.authorUrl, post.url]); }
   function validatePosts(input) {
-    if (!Array.isArray(input) || input.length > 500) throw new Error('Invalid post list.');
+    if (!Array.isArray(input) || input.length > root.PostView.MAX_SAVED_POSTS) throw new Error('Invalid post list.');
     return input.map(validatePost);
   }
   // One damaged record in storage must not block every backup and import.
@@ -60,7 +59,7 @@
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid read state.');
     const result = {};
     for (const post of posts) {
-      const key = postKey(post);
+      const key = root.PostView.key(post);
       if (Object.hasOwn(input, key) && input[key] === true) result[key] = true;
     }
     return result;
@@ -68,7 +67,7 @@
   // Restoring the last check time avoids an extra check after each reinstall.
   function validScanTime(value) { return Number.isSafeInteger(value) && value > 0 && value <= Date.now() ? value : 0; }
   function createFull({ people = [], posts = [], readKeys = {}, lastScanAt = 0 }) {
-    const validPosts = usable(posts, validatePost).slice(0, 500);
+    const validPosts = usable(posts, validatePost).slice(0, root.PostView.MAX_SAVED_POSTS);
     return { format: 'linkedin-feeder-backup', version: 2, exportedAt: new Date().toISOString(), sources: validateSources(people), posts: validPosts, readKeys: validateReadKeys(readKeys, validPosts), lastScanAt: validScanTime(lastScanAt) };
   }
   function parseFull(text) {
@@ -84,9 +83,9 @@
     const sourceResult = merge(current.people || [], incoming.sources);
     const currentPosts = usable(current.posts, validatePost);
     const incomingPosts = validatePosts(incoming.posts);
-    const seen = new Set(currentPosts.map(postKey));
+    const seen = new Set(currentPosts.map(root.PostView.key));
     const addedPosts = [];
-    for (const post of incomingPosts) if (!seen.has(postKey(post))) { seen.add(postKey(post)); addedPosts.push(post); }
+    for (const post of incomingPosts) if (!seen.has(root.PostView.key(post))) { seen.add(root.PostView.key(post)); addedPosts.push(post); }
     const posts = root.PostView.keepNewest([...currentPosts, ...addedPosts]);
     // Existing posts retain their current read/unread state, including unread.
     const readKeys = validateReadKeys(current.readKeys || {}, currentPosts);

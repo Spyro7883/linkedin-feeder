@@ -13,8 +13,9 @@ ROOT = Path(__file__).resolve().parent
 OUTPUT_DIR = ROOT.parent.parent / 'outputs'
 FIREFOX_ID = '{bef07de3-7152-413a-8ed4-3d944ccc1945}'
 FILES = (
-    'background.js', 'backup.js', 'auto-backup.js', 'backup-page.html', 'backup-page.css', 'backup-page.js', 'diagnostic.js', 'feeder.css', 'feeder.js',
-    'interactions.js', 'linkedin.js', 'popup.css', 'popup.html', 'popup.js',
+    'auto-backup.js', 'background.js', 'backup.js', 'backup-page.css', 'backup-page.html', 'backup-page.js',
+    'diagnostic.js', 'download-json.js', 'feeder.css', 'feeder.js',
+    'interactions.js', 'linkedin-page.js', 'linkedin.js', 'popup.css', 'popup.html', 'popup.js',
     'post-date.js', 'post-view.js', 'source.js', 'worker.js',
 )
 

@@ -1,17 +1,4 @@
 // Inspect only LinkedIn pages opened by the user; make no background requests.
-function profileURL(value) {
-  try { return SourceUtils.parseSource(new URL(value, location.href).href)?.url || ''; }
-  catch { return ''; }
-}
-// The followed source shown by this page, only where its posts are listed.
-function pageSource() {
-  const page = SourceUtils.parseSource(location.href);
-  if (!page) return null;
-  const listsPosts = page.kind === 'groups' ||
-    (page.kind === 'company' && /\/posts(?:\/|$)/i.test(location.pathname)) ||
-    (page.kind === 'in' && /\/recent-activity\//i.test(location.pathname));
-  return listsPosts ? page : null;
-}
 // The reactions and comments lists define the interaction themselves, whatever
 // language or markup LinkedIn uses in each card's header.
 function pageInteraction() {
@@ -131,7 +118,7 @@ function visiblePostURL(card) {
   }
   // Some newer LinkedIn cards have no post link, but expose a post URN in
   // the commentary component key. Only accept the observed explicit format.
-  const commentary = card.querySelector('[componentkey*="translatable-commentary"]');
+  const commentary = card.querySelector(LinkedInPage.COMMENTARY_SELECTOR);
   const componentKey = commentary?.getAttribute('componentkey') || '';
   const ugc = componentKey.match(/\buserGeneratedContentId=(\d{19})\b/);
   if (ugc) return `https://www.linkedin.com/feed/update/urn:li:ugcPost:${ugc[1]}/`;
@@ -174,14 +161,13 @@ async function capture() {
   running = true;
   try {
     const { people = [], posts = [] } = await chrome.storage.local.get(['people', 'posts']);
-    const itemKey = p => JSON.stringify(p.interaction ? [p.authorUrl, p.url, p.interaction] : [p.authorUrl, p.url]);
-    const known = new Set(posts.map(itemKey));
+    const known = new Set(posts.map(PostView.key));
     const added = [];
     const updatedPosts = [...posts];
     const migratedKeys = [];
     readPagePostIds();
-    const cards = document.querySelectorAll('article, .feed-shared-update-v2, [data-urn*="urn:li:activity"], [data-urn*="urn:li:ugcPost"], [data-id*="urn:li:activity"], [data-test-id="main-feed-activity-card"], main [role="listitem"]');
-    const parsedPage = pageSource();
+    const cards = document.querySelectorAll(LinkedInPage.CARD_SELECTOR);
+    const parsedPage = LinkedInPage.listedSource(location);
     let activityProfile = parsedPage ? people.find(p => p.url === parsedPage.url) : null;
     const isHomeFeed = /^\/feed\/?$/i.test(location.pathname);
     if (activityProfile?.nameIsPlaceholder) {
@@ -202,15 +188,13 @@ async function capture() {
     for (const card of cards) {
       // A comment or quoted post inside a card is not a post of its own.
       if (!cardKeys(card).size && card.closest?.('[componentkey*="update-card-focus"]')) continue;
-      const body = card.querySelector('.feed-shared-update-v2__description, .update-components-text, .feed-shared-text, [class*="update-components-text"], [data-test-id="main-feed-activity-card__commentary"], [data-testid="expandable-text-box"]');
+      const body = card.querySelector(LinkedInPage.BODY_SELECTOR);
       const text = PostView.cleanText(body?.innerText || body?.textContent).slice(0, 4000);
       // Start the background home-feed scan even if the first batch of cards
       // has no usable post IDs. Later cards may contain recognizable posts.
       if (isHomeFeed && text) pageReady = true;
       const interaction = listInteraction ? { type: listInteraction, person: activityProfile } : Interactions.detect(card, people);
-      const actor = card.querySelector('.update-components-actor, .feed-shared-actor, [class*="update-components-actor"]');
-      const authorLink = (actor || card).querySelector('a[href*="/in/"]');
-      const explicitAuthor = authorLink ? people.find(p => p.url === profileURL(authorLink.href)) : null;
+      const explicitAuthor = LinkedInPage.followedAuthor(card, people, location.href);
       // When no author link is present, identify only the profile activity page,
       // not the author of the underlying post (which may be a repost).
       const source = interaction?.person || activityProfile || explicitAuthor;
@@ -221,10 +205,10 @@ async function capture() {
       const url = pagePostURL(card) || visibleURL || (text.length >= 20 ? localPostURL(text) : '');
       if (!url) continue;
       if (activityProfile && text) pageReady = true;
-      const key = itemKey({ authorUrl: source.url, url, interaction: interaction?.type });
+      const key = PostView.key({ authorUrl: source.url, url, interaction: interaction?.type });
       const publishedAtApprox = relativePostDate(card, body);
       if (known.has(key)) {
-        const index = updatedPosts.findIndex(post => itemKey(post) === key);
+        const index = updatedPosts.findIndex(post => PostView.key(post) === key);
         if (index >= 0 && !updatedPosts[index].publishedAtApprox && publishedAtApprox !== null) {
           updatedPosts[index] = { ...updatedPosts[index], publishedAtApprox };
         }
@@ -244,7 +228,7 @@ async function capture() {
         const next = { ...old };
         if (text.length > PostView.cleanText(old.text).length) next.text = text;
         if (publishedAtApprox !== null && (!local || !old.publishedAtApprox)) next.publishedAtApprox = publishedAtApprox;
-        if (!local) { next.url = url; migratedKeys.push([itemKey(old), key]); known.add(key); }
+        if (!local) { next.url = url; migratedKeys.push([PostView.key(old), key]); known.add(key); }
         if (next.url !== old.url || next.text !== old.text || next.publishedAtApprox !== old.publishedAtApprox) saved[index] = next;
         continue;
       }
@@ -278,7 +262,7 @@ function schedule() {
 new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
 let scrollScanRunning = false;
 async function scanPage(screens) {
-  if (scrollScanRunning || !(/^\/feed\/?$/i.test(location.pathname) || pageSource())) return;
+  if (scrollScanRunning || !(/^\/feed\/?$/i.test(location.pathname) || LinkedInPage.listedSource(location))) return;
   scrollScanRunning = true;
   try {
     // Called only for a temporary tab created by this extension. Leave the

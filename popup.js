@@ -55,9 +55,7 @@ async function exportDiagnostic(type, filename) {
     if (!tab?.id) throw new Error('Open the LinkedIn feed first.');
     const result = await api.tabs.sendMessage(tab.id, { type });
     if (!result) throw new Error('Reload the LinkedIn page and try again.');
-    const url = URL.createObjectURL(new Blob([JSON.stringify(result, null, 2)], { type: 'application/json' }));
-    const link = document.createElement('a'); link.href = url; link.download = filename;
-    link.click(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+    downloadJSON(result, filename);
     status.textContent = result.error || 'Diagnostic exported.';
   } catch (error) { status.textContent = error.message || 'Open and reload LinkedIn, then try again.'; }
 }

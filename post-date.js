@@ -3,12 +3,19 @@
 (function (root) {
   const EARLIEST = Date.UTC(2013, 0, 1);
   const FUTURE_TOLERANCE = 5 * 60 * 1000;
+  // A post ID appears in a URN (urn:li:share:7…) or in a /posts/ address
+  // (…-activity-7…). Returns its type and its 19 digits, or null.
+  const POST_ID = /(?:urn:li:(activity|share|ugcPost):|[-_/](activity|share|ugcPost)-)(\d{19})(?!\d)/i;
+  function findPostId(value) {
+    const match = typeof value === 'string' ? value.match(POST_ID) : null;
+    return match ? { type: (match[1] || match[2]).toLowerCase(), digits: match[3] } : null;
+  }
   function fromPostURL(value, now = Date.now()) {
-    if (typeof value !== 'string') return null;
-    const match = value.match(/(?:urn:li:(?:activity|share|ugcPost):|[-_/](?:activity|share|ugcPost)-)(\d{19})(?!\d)/i);
-    if (!match) return null;
+    const id = findPostId(value);
+    if (!id) return null;
     try {
-      const timestamp = Number(BigInt(match[1]) >> 22n);
+      // The ID's highest bits appear to hold its creation time in milliseconds.
+      const timestamp = Number(BigInt(id.digits) >> 22n);
       return Number.isSafeInteger(timestamp) && timestamp >= EARLIEST && timestamp <= now + FUTURE_TOLERANCE ? timestamp : null;
     } catch { return null; }
   }
@@ -30,7 +37,7 @@
         return (b.timestamp ?? 0) - (a.timestamp ?? 0) || a.index - b.index;
       });
   }
-  const utils = { fromPostURL, estimate, sorted, isLocal };
+  const utils = { findPostId, fromPostURL, estimate, sorted, isLocal };
   if (typeof module !== 'undefined' && module.exports) module.exports = utils;
   root.PostDate = utils;
 })(globalThis);
