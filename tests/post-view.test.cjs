@@ -19,8 +19,8 @@ test('shows every saved post of currently followed sources, newest first', () =>
   assert.equal(items[54].post.text, 'Post 0');
 });
 
-test('stores up to 2000 posts and shows them 50 at a time', () => {
-  assert.equal(MAX_SAVED_POSTS, 2000);
+test('stores up to 500 posts and shows them 50 at a time', () => {
+  assert.equal(MAX_SAVED_POSTS, 500);
   assert.equal(POSTS_PER_PAGE, 50);
 });
 

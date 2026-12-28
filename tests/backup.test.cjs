@@ -114,6 +114,21 @@ test('checks every field of an imported post and keeps only the known ones', () 
   }
 });
 
+test('imports backups with more posts than storage keeps, keeping the newest', () => {
+  // Versions 0.9.1 to 0.9.4 kept up to 2000 posts; their backups stay importable.
+  const post = i => ({ author: 'Example', authorUrl: original[0].url, url: `https://www.linkedin.com/feed/update/urn:li:activity:${BigInt(Date.UTC(2025, 0, 1) + i * 60000) << 22n}/`, text: `Post ${i}` });
+  const many = Array.from({ length: Backup.MAX_BACKUP_POSTS }, (_, i) => post(i));
+  const text = JSON.stringify({ format: 'linkedin-feeder-backup', version: 2, sources: original, posts: many, readKeys: {} });
+  const merged = Backup.merge({ people: original, posts: [] }, Backup.parse(text));
+  assert.equal(merged.posts.length, PostView.MAX_SAVED_POSTS);
+  assert.equal(merged.posts.some(item => item.text === `Post ${Backup.MAX_BACKUP_POSTS - 1}`), true, 'the newest post is kept');
+  assert.equal(merged.posts.some(item => item.text === 'Post 0'), false, 'the oldest is dropped');
+  const tooMany = JSON.stringify({ format: 'linkedin-feeder-backup', version: 2, sources: original, posts: [...many, post(-1)], readKeys: {} });
+  assert.throws(() => Backup.parse(tooMany), { message: 'Invalid post list.' });
+  const stored = Backup.create({ people: original, posts: many.slice(0, 873) });
+  assert.equal(stored.posts.length, 873, 'a backup keeps every stored post, even above the storage limit');
+});
+
 test('importing into a full list keeps the newest posts', () => {
   const post = i => ({ author: 'Example', authorUrl: original[0].url, url: `https://www.linkedin.com/feed/update/urn:li:activity:${BigInt(Date.UTC(2025, 0, 1) + i * 60000) << 22n}/`, text: `Post ${i}` });
   const limit = PostView.MAX_SAVED_POSTS;

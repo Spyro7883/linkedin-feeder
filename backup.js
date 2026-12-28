@@ -4,8 +4,11 @@
 // only version 2 is written.
 (function (root) {
   const MAX_SOURCES = 5000;
+  // Versions 0.9.1 to 0.9.4 kept up to 2000 posts, so a backup may hold more
+  // posts than storage keeps now. Importing one keeps only the newest.
+  const MAX_BACKUP_POSTS = 2000;
   // Enough for the fullest possible backup: 2000 posts of 4000 characters,
-  // each character up to 3 bytes in the file. A typical one is about 3 MB.
+  // each character up to 3 bytes in the file.
   const MAX_BACKUP_SIZE = 25 * 1024 * 1024;
   const MAX_AUTHOR_LENGTH = 200;
   const MAX_DATE_TEXT_LENGTH = 64;
@@ -49,7 +52,7 @@
 
   // An imported list must be valid as a whole.
   function validatePosts(input) {
-    if (!Array.isArray(input) || input.length > root.PostView.MAX_SAVED_POSTS) throw new Error('Invalid post list.');
+    if (!Array.isArray(input) || input.length > MAX_BACKUP_POSTS) throw new Error('Invalid post list.');
     return input.map(validatePost);
   }
 
@@ -135,7 +138,7 @@
 
   // A backup of the extension's current storage.
   function create({ people = [], posts = [], readKeys = {}, lastScanAt = 0 }) {
-    const validPosts = usablePosts(posts).slice(0, root.PostView.MAX_SAVED_POSTS);
+    const validPosts = usablePosts(posts).slice(0, MAX_BACKUP_POSTS);
     return {
       format: 'linkedin-feeder-backup',
       version: 2,
@@ -196,7 +199,7 @@
     };
   }
 
-  const utils = { create, parse, merge, mergeSources, MAX_BACKUP_SIZE };
+  const utils = { create, parse, merge, mergeSources, MAX_BACKUP_POSTS, MAX_BACKUP_SIZE };
   if (typeof module !== 'undefined' && module.exports) {
     root.SourceUtils = root.SourceUtils || require('./source.js');
     root.PostView = root.PostView || require('./post-view.js');

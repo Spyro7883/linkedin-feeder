@@ -1,7 +1,6 @@
 (function (root) {
-  // Storage keeps at most this many posts: about two and a half months of
-  // checks for a dozen sources, around 2.5 MB.
-  const MAX_SAVED_POSTS = 2000;
+  // Storage keeps at most this many posts, the newest by publication date.
+  const MAX_SAVED_POSTS = 500;
   // The Feeder panel shows this many posts at first, then this many more each
   // time "Show older posts" is selected.
   const POSTS_PER_PAGE = 50;
@@ -64,7 +63,7 @@
     const groups = [];
     // Groups that started without a LinkedIn ID. A group never gets back a
     // local link once it has a real one, so only these can match a post with
-    // an ID by text. Searching every group instead is slow with 2000 posts.
+    // an ID by text. Searching every group instead is slow with many posts.
     const localGroups = [];
     for (const item of root.PostDate.sorted(posts.filter(post => active.has(post.authorUrl)))) {
       const id = identity(item.post);

@@ -46,6 +46,42 @@ test('captures a group post even if the same post is saved under a person', asyn
   assert.equal(ready, true);
 });
 
+// Open a followed source's page with the given title, and return the source
+// as saved afterwards.
+async function sourceAfterVisit(source, title) {
+  const data = { people: [source], posts: [] };
+  const chrome = {
+    storage: { local: {
+      async get(keys) { const result = {}; for (const key of (Array.isArray(keys) ? keys : [keys])) result[key] = data[key]; return result; },
+      async set(value) { Object.assign(data, structuredClone(value)); }
+    } },
+    runtime: { onMessage: { addListener() {} }, async sendMessage() {} }
+  };
+  const context = {
+    chrome, PostView, PostDate, SourceUtils, LinkedInPage, Interactions, URL, Date,
+    location: { href: source.url, pathname: new URL(source.url).pathname },
+    document: { title, documentElement: {}, querySelectorAll: () => [] },
+    MutationObserver: class { observe() {} }, setTimeout() { return 1; }, clearTimeout() {}
+  };
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'linkedin.js'), 'utf8'), context);
+  await vm.runInContext('capture()', context);
+  return data.people[0];
+}
+
+test('the notification count in the page title is not part of a source name', async () => {
+  const group = 'https://www.linkedin.com/groups/123/';
+  const placeholder = { name: 'Group 123', url: group, kind: 'groups', nameIsPlaceholder: true };
+  assert.equal((await sourceAfterVisit(placeholder, '(23) Example Group | LinkedIn')).name, 'Example Group');
+  assert.equal((await sourceAfterVisit(placeholder, '(99+) Example Group | LinkedIn')).name, 'Example Group');
+  const savedWithCount = { name: '(23) Example Group', url: group, kind: 'groups', nameIsPlaceholder: false };
+  const repaired = await sourceAfterVisit(savedWithCount, '(5) Example Group | LinkedIn');
+  assert.equal(repaired.name, 'Example Group', 'a name saved with a count is repaired');
+  assert.equal(repaired.nameIsPlaceholder, false);
+  const named = { name: 'Example Group (Romania)', url: group, kind: 'groups', nameIsPlaceholder: false };
+  assert.equal((await sourceAfterVisit(named, '(5) Other Name | LinkedIn')).name, 'Example Group (Romania)', 'other saved names stay');
+});
+
 test('finds a post ID in an explicit commentary component when no direct link is present', () => {
   const component = { getAttribute: () => 'translatable-commentary-FeTranslationUrn(userGeneratedContentId=7258046469734400000)' };
   const card = { getAttribute: () => null, querySelectorAll: () => [], querySelector: () => component };

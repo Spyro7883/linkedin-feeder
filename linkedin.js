@@ -5,8 +5,12 @@ function pageInteraction() {
   const tab = location.pathname.match(/\/recent-activity\/(reactions|comments)(?:\/|$)/i)?.[1].toLowerCase();
   return tab ? { reactions: 'reacted', comments: 'commented' }[tab] : null;
 }
+// LinkedIn puts the number of unread notifications before the page title,
+// such as "(23) Example Group | LinkedIn". It is not part of the name.
+const NOTIFICATION_COUNT = /^\(\d+\+?\)\s*/;
 function pageName() {
-  const segments = document.title.split('|').map(s => s.trim()).filter(Boolean);
+  const title = document.title.replace(NOTIFICATION_COUNT, '');
+  const segments = title.split('|').map(s => s.trim()).filter(Boolean);
   const name = segments.find(s => !/^(?:linkedin|activity|posts|groups|companies|feed)$/i.test(s));
   return name && name.length <= SourceUtils.MAX_NAME_LENGTH ? name : '';
 }
@@ -211,7 +215,7 @@ async function captureCards() {
 async function describePage(people) {
   const listed = LinkedInPage.listedSource(location);
   let source = (listed && people.find(person => person.url === listed.url)) || null;
-  if (source?.nameIsPlaceholder) source = await savePageName(source);
+  if (source && needsPageName(source)) source = await savePageName(source);
   return {
     source,
     interaction: source ? pageInteraction() : null,
@@ -220,13 +224,18 @@ async function describePage(people) {
 }
 
 // A source added by its URL has a placeholder name until its page is opened.
+// Earlier versions also saved names with LinkedIn's notification count.
+function needsPageName(source) {
+  return source.nameIsPlaceholder || NOTIFICATION_COUNT.test(source.name || '');
+}
+
 // Save the name from the page title, unless it was changed meanwhile.
 async function savePageName(source) {
   const name = pageName();
   if (!name) return source;
   const people = (await chrome.storage.local.get('people')).people || [];
   const current = people.find(person => person.url === source.url);
-  if (!current?.nameIsPlaceholder) return source;
+  if (!current || !needsPageName(current)) return source;
   const renamed = people.map(person => person.url === current.url ? { ...person, name, nameIsPlaceholder: false } : person);
   await chrome.storage.local.set({ people: renamed });
   return { ...source, name, nameIsPlaceholder: false };
