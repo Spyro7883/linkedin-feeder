@@ -1,6 +1,37 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Backup</title><link rel="stylesheet" href="backup-page.css"></head>
-<body><main><h1>Backup</h1><p>Export or restore sources, saved post text and read state. Keep backup files private.</p>
-<section><h2>Import backup</h2><p>Select a previously exported JSON file. Existing sources and posts will be kept, including their current read state.</p><label for="backup-file">Choose backup file</label><input id="backup-file" type="file" accept="application/json,.json"><p id="import-status" role="status"></p></section>
-<section><h2>Export backup</h2><p>Download a backup of your current sources, posts and read state.</p><button id="export" type="button">Export backup</button><p id="export-status" role="status"></p></section>
-<script src="source.js"></script><script src="post-date.js"></script><script src="post-view.js"></script><script src="backup.js"></script><script src="download-json.js"></script><script src="backup-page.js"></script></main></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Backup</title>
+  <link rel="stylesheet" href="backup-page.css">
+</head>
+<body>
+  <main>
+    <h1>Backup</h1>
+    <p>Export or restore sources, saved post text and read state. Keep backup files private.</p>
+
+    <section>
+      <h2>Import backup</h2>
+      <p>Select a previously exported JSON file. Existing sources and posts will be kept, including their current read state.</p>
+      <label for="backup-file">Choose backup file</label>
+      <input id="backup-file" type="file" accept="application/json,.json">
+      <p id="import-status" role="status"></p>
+    </section>
+
+    <section>
+      <h2>Export backup</h2>
+      <p>Download a backup of your current sources, posts and read state.</p>
+      <button id="export" type="button">Export backup</button>
+      <p id="export-status" role="status"></p>
+    </section>
+
+    <script src="source.js"></script>
+    <script src="post-date.js"></script>
+    <script src="post-view.js"></script>
+    <script src="backup.js"></script>
+    <script src="download-json.js"></script>
+    <script src="backup-page.js"></script>
+  </main>
+</body>
+</html>
