@@ -124,13 +124,18 @@ document.querySelector('#hide-tabs').addEventListener('change', async event => {
   const enabled = event.target.checked;
   hideTogglePending = true;
   try {
+    // Firefox hides check tabs; Chrome collapses them into a group.
+    const canGroup = Boolean(api.tabs.group && api.tabGroups);
     if (enabled) {
-      if (!api.tabs.hide) throw new Error('Tab hiding is available in Firefox only.');
-      const granted = await api.permissions.contains({ permissions: ['tabHide'] });
-      if (!granted) throw new Error('Firefox has not granted tab hiding. Reload the extension and allow the permission.');
+      if (!api.tabs.hide && !canGroup) throw new Error('This browser cannot hide or group tabs.');
+      if (api.tabs.hide && !(await api.permissions.contains({ permissions: ['tabHide'] }))) {
+        throw new Error('Firefox has not granted tab hiding. Reload the extension and allow the permission.');
+      }
     }
     await api.storage.local.set({ hideCheckTabs: enabled });
-    hideStatus.textContent = enabled ? 'Check tabs will be hidden when possible.' : 'Check tabs will be visible.';
+    hideStatus.textContent = !enabled ? 'Check tabs will be visible.'
+      : api.tabs.hide ? 'Check tabs will be hidden when possible.'
+      : 'Check tabs will be collapsed into a "LinkedIn check" group.';
   } catch (error) {
     hideStatus.textContent = error.message || 'Could not change tab visibility.';
   } finally {

@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "My LinkedIn Feed for Feeder",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "description": "Save posts from selected LinkedIn profiles locally and display them in Feeder.",
-  "permissions": ["storage", "alarms", "tabHide", "downloads"],
+  "permissions": ["storage", "alarms", "tabHide", "tabGroups", "downloads"],
   "host_permissions": ["https://www.linkedin.com/*", "https://feeder.co/*"],
   "action": {"default_title": "My LinkedIn Feed for Feeder", "default_popup": "popup.html"},
   "background": {"scripts": ["source.js", "post-date.js", "post-view.js", "backup.js", "auto-backup.js", "background.js"], "service_worker": "worker.js"},

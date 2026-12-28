@@ -25,6 +25,8 @@ const SOURCE_SCREENS = 2;
 // Longer than any single step of a check, so a slower job was interrupted.
 const STALLED_MS = 5 * 60 * 1000;
 const PAUSE_BETWEEN_PAGES_MS = 5000;
+// In Chrome, hidden check tabs go into a collapsed group with this title.
+const CHECK_GROUP_TITLE = 'LinkedIn check';
 
 // ---- The running check ----
 
@@ -32,7 +34,8 @@ const PAUSE_BETWEEN_PAGES_MS = 5000;
 // ("scan job") lives in storage:
 //   running   whether a check is in progress
 //   queue     the pages still to open
-//   pending   the page open now: its tab, name, address and progress
+//   pending   the page open now: its tab, name, address and progress, and
+//             whether its tab was hidden (Firefox) or grouped (Chrome)
 //   checked   pages done so far; failed: those unconfirmed (no recognizable
 //             posts in time, or the page could not be opened)
 //   activeAt  the last time the check made progress
@@ -149,8 +152,8 @@ async function openNext() {
     const url = page.kind === 'home' ? page.url : SourceUtils.scanURL(page.url, page.tab);
     if (!url) throw new Error('Unsupported source URL');
     const tab = await api.tabs.create({ url, active: false });
-    const { hidden, hideFailed } = await hideIfWanted(tab.id);
-    const pending = { tabId: tab.id, name: page.name, url, hidden, kind: page.kind || 'source', startedAt: Date.now() };
+    const { hidden, grouped, hideFailed } = await hideIfWanted(tab.id);
+    const pending = { tabId: tab.id, name: page.name, url, hidden, grouped, kind: page.kind || 'source', startedAt: Date.now() };
     await saveJob({ ...job, queue: rest, pending }, { scanTabSelected: null });
     const note = hideFailed ? ' (tab could not be hidden)' : '';
     await setStatus(`Checking ${page.name} (${job.checked + 1}/${job.checked + job.queue.length})${note}.`);
@@ -162,19 +165,33 @@ async function openNext() {
   }
 }
 
-// Hide a check tab when the user turned that on and Firefox allows it.
+// Hide a check tab when the user turned that on. Firefox can hide tabs; Chrome
+// cannot, so there the tab goes into a collapsed group instead, which shows
+// only its title in the tab bar.
 async function hideIfWanted(tabId) {
   const { hideCheckTabs = false } = await api.storage.local.get('hideCheckTabs');
-  if (!hideCheckTabs) return { hidden: false, hideFailed: false };
+  if (!hideCheckTabs) return { hidden: false, grouped: false, hideFailed: false };
   try {
-    if (!api.tabs.hide || !(await api.permissions.contains({ permissions: ['tabHide'] }))) {
-      throw new Error('Tab hiding unavailable');
+    if (api.tabs.hide) {
+      const hidden = await hideTab(tabId);
+      return { hidden, grouped: false, hideFailed: !hidden };
     }
-    const hidden = (await api.tabs.hide(tabId)).includes(tabId);
-    return { hidden, hideFailed: !hidden };
+    await collapseInGroup(tabId);
+    return { hidden: false, grouped: true, hideFailed: false };
   } catch {
-    return { hidden: false, hideFailed: true };
+    return { hidden: false, grouped: false, hideFailed: true };
   }
+}
+
+async function hideTab(tabId) {
+  if (!(await api.permissions.contains({ permissions: ['tabHide'] }))) throw new Error('Tab hiding not allowed');
+  return (await api.tabs.hide(tabId)).includes(tabId);
+}
+
+async function collapseInGroup(tabId) {
+  if (!api.tabs.group || !api.tabGroups) throw new Error('Tab groups unavailable');
+  const groupId = await api.tabs.group({ tabIds: tabId });
+  await api.tabGroups.update(groupId, { title: CHECK_GROUP_TITLE, color: 'grey', collapsed: true });
 }
 
 // The content script saw the first posts on the page in the check tab.
@@ -205,7 +222,7 @@ async function finishPending(tabId, success) {
     const { scanJob: job } = await api.storage.local.get('scanJob');
     if (!job?.running || !job.pending || job.pending.tabId !== tabId) return;
     await api.alarms.clear(TIMEOUT);
-    await closeCheckTab(tabId, job.pending.hidden);
+    await closeCheckTab(job.pending);
     await saveJob({ ...job, pending: null, checked: job.checked + 1, failed: job.failed + (success ? 0 : 1) });
     more = job.queue.length > 0;
   } finally {
@@ -217,13 +234,18 @@ async function finishPending(tabId, success) {
 
 // Keep the tab if the user has selected or unhidden it at any time. Without
 // that, a changed address is only a LinkedIn redirect, such as a sign-in page.
-async function closeCheckTab(tabId, wasHidden) {
+// A kept tab becomes an ordinary tab again: shown, and out of the group.
+async function closeCheckTab({ tabId, hidden: wasHidden, grouped }) {
   const { scanTabSelected } = await api.storage.local.get('scanTabSelected');
   try {
     const tab = await api.tabs.get(tabId);
     const userUnhidTab = wasHidden && tab.hidden === false;
-    if (!tab.active && !userUnhidTab && scanTabSelected !== tabId) await api.tabs.remove(tabId);
-    else if (tab.hidden && api.tabs.show) await api.tabs.show(tabId);
+    if (!tab.active && !userUnhidTab && scanTabSelected !== tabId) {
+      await api.tabs.remove(tabId);
+      return;
+    }
+    if (tab.hidden && api.tabs.show) await api.tabs.show(tabId);
+    if (grouped && api.tabs.ungroup) await api.tabs.ungroup(tabId);
   } catch {
     // The tab was already closed.
   }

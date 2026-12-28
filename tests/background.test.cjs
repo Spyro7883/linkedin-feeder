@@ -4,7 +4,9 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
 
-function fixture(people) {
+// A fake browser. With chrome: true it has tab groups instead of tab hiding,
+// like Chrome.
+function fixture(people, { chrome = false } = {}) {
   const data = { people };
   const listeners = {};
   const tabs = new Map();
@@ -12,6 +14,8 @@ function fixture(people) {
   const shown = [];
   const messages = [];
   const alarms = [];
+  const groups = new Map(); // Group ID → its title, color and collapsed state.
+  let groupingFails = false;
   let canHide = false;
   let nextId = 1;
   const event = name => ({ addListener: fn => { listeners[name] = fn; } });
@@ -33,9 +37,22 @@ function fixture(people) {
     permissions: { async contains() { return canHide; } },
     runtime: { onMessage: event('message'), onInstalled: event('install'), onStartup: event('startup') }
   };
+  if (chrome) {
+    delete api.tabs.hide;
+    delete api.tabs.show;
+    api.tabs.group = async ({ tabIds }) => {
+      if (groupingFails) throw new Error('Grouping failed');
+      const groupId = 100 + groups.size;
+      groups.set(groupId, {});
+      tabs.get(tabIds).groupId = groupId;
+      return groupId;
+    };
+    api.tabs.ungroup = async tabIds => { tabs.get(tabIds).groupId = -1; };
+    api.tabGroups = { async update(groupId, properties) { Object.assign(groups.get(groupId), properties); } };
+  }
   const code = fs.readFileSync(path.join(__dirname, '..', 'background.js'), 'utf8');
   vm.runInNewContext(code, { browser: api, console, Date, setTimeout: fn => setImmediate(fn), SourceUtils: require('../source.js') });
-  return { data, tabs, closed, shown, messages, alarms, listeners, enableHiding() { canHide = true; data.hideCheckTabs = true; }, async send(message, sender = {}) {
+  return { data, tabs, closed, shown, messages, alarms, listeners, groups, failGrouping() { groupingFails = true; }, enableHiding() { canHide = true; data.hideCheckTabs = true; }, async send(message, sender = {}) {
     return new Promise(resolve => {
       const asyncResponse = listeners.message(message, sender, resolve);
       if (asyncResponse !== true) resolve();
@@ -186,4 +203,43 @@ test('checks posts, reactions and comments of one person before the next', async
   assert.equal(f.data.scanJob.checked, 7); assert.equal(f.data.scanJob.failed, 0);
   assert.equal(f.messages.at(-1).screens, 5);
   assert.ok(f.alarms.some(alarm => alarm.name === 'linkedin-scan-timeout' && alarm.delayInMinutes === 2));
+});
+
+test('in Chrome, collapses the checking tab into a group, then closes it', async () => {
+  const f = fixture([{ name: 'A', url: 'https://www.linkedin.com/in/a/' }], { chrome: true });
+  f.enableHiding();
+  await f.send({ type: 'SCAN_NOW' });
+  const groupId = f.tabs.get(1).groupId;
+  assert.deepEqual(f.groups.get(groupId), { title: 'LinkedIn check', color: 'grey', collapsed: true });
+  assert.doesNotMatch(f.data.scanStatus.message, /could not be hidden/);
+  await f.send({ type: 'SCAN_PAGE_READY' }, { tab: { id: 1 } }); await f.flush(); await f.complete(1);
+  assert.deepEqual(f.closed, [1]);
+});
+
+test('in Chrome, leaves check tabs ungrouped when hiding is off', async () => {
+  const f = fixture([{ name: 'A', url: 'https://www.linkedin.com/in/a/' }], { chrome: true });
+  await f.send({ type: 'SCAN_NOW' });
+  assert.equal(f.groups.size, 0);
+  assert.equal(f.tabs.get(1).groupId, undefined);
+});
+
+test('in Chrome, a checking tab the user selected stays open, outside the group', async () => {
+  const f = fixture([{ name: 'A', url: 'https://www.linkedin.com/in/a/' }], { chrome: true });
+  f.enableHiding();
+  await f.send({ type: 'SCAN_NOW' });
+  f.listeners.activated({ tabId: 1 }); await f.flush();
+  f.listeners.alarm({ name: 'linkedin-scan-timeout' }); await f.flush();
+  assert.deepEqual(f.closed, []);
+  assert.equal(f.tabs.get(1).groupId, -1);
+});
+
+test('in Chrome, a tab that cannot be grouped is still checked', async () => {
+  const f = fixture([{ name: 'A', url: 'https://www.linkedin.com/in/a/' }], { chrome: true });
+  f.enableHiding();
+  f.failGrouping();
+  await f.send({ type: 'SCAN_NOW' });
+  assert.match(f.data.scanStatus.message, /could not be hidden/);
+  await f.send({ type: 'SCAN_PAGE_READY' }, { tab: { id: 1 } }); await f.flush(); await f.complete(1);
+  assert.deepEqual(f.closed, [1]);
+  assert.equal(f.data.scanJob.checked, 1);
 });
