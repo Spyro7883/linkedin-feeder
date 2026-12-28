@@ -1,6 +1,8 @@
 (function (root) {
   // Storage keeps at most this many posts.
   const MAX_SAVED_POSTS = 500;
+  // The longest post text that is saved.
+  const MAX_TEXT_LENGTH = 4000;
   // One saved record: the same post can be saved once per followed source and
   // interaction. Read state is stored under this key, so its format must stay.
   function key(post) {
@@ -73,7 +75,7 @@
   function unread(items, readKeys = {}) {
     return items.reduce((count, item) => count + (isRead(item, readKeys) ? 0 : 1), 0);
   }
-  const utils = { MAX_SAVED_POSTS, key, identity, latest, isRead, unread, cleanText, sameText, keepNewest };
+  const utils = { MAX_SAVED_POSTS, MAX_TEXT_LENGTH, key, identity, latest, isRead, unread, cleanText, sameText, keepNewest };
   if (typeof module !== 'undefined' && module.exports) {
     root.PostDate = root.PostDate || require('./post-date.js');
     module.exports = utils;

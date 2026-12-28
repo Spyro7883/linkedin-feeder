@@ -12,7 +12,8 @@ test('importing a backup in a persistent extension page restores sources', async
     elements[id] = { textContent: '', value: '', files: [], events: {}, addEventListener(name, fn) { this.events[name] = fn; }, focus() {} };
   }
   const source = { url: 'https://www.linkedin.com/in/example/', name: 'Example' };
-  const text = JSON.stringify(SourceBackup.create([source]));
+  // A file written by older versions of the extension, which saved only sources.
+  const text = JSON.stringify({ format: 'linkedin-feeder-sources', version: 1, sources: [source] });
   elements['#backup-file'].files = [{ size: text.length, async text() { return text; } }];
   const context = {
     document: { querySelector: id => elements[id] },
@@ -36,7 +37,7 @@ test('importing a full backup restores posts and read state together', async () 
   const source = { url: 'https://www.linkedin.com/in/example/', name: 'Example' };
   const post = { author: 'Example', authorUrl: source.url, url: 'https://www.linkedin.com/posts/example/', text: 'Example post' };
   const key = JSON.stringify([post.authorUrl, post.url]);
-  const text = JSON.stringify(SourceBackup.createFull({ people: [source], posts: [post], readKeys: { [key]: true } }));
+  const text = JSON.stringify(SourceBackup.create({ people: [source], posts: [post], readKeys: { [key]: true } }));
   elements['#backup-file'].files = [{ size: text.length, async text() { return text; } }];
   const context = { document: { querySelector: id => elements[id] }, chrome: { storage: { local: { async get() { return data; }, async set(value) { Object.assign(data, value); } } } }, SourceBackup, location: { hash: '#import' } };
   vm.createContext(context);

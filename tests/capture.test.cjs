@@ -106,7 +106,7 @@ test('saves a recognized reaction without inventing a post link', async () => {
   assert.equal(data.posts[0].interaction, 'reacted');
   assert.match(data.posts[0].url, /^https:\/\/www\.linkedin\.com\/feed\/#local-[0-9a-f]{16}$/);
   const backup = require('../backup.js');
-  assert.equal(backup.parseFull(JSON.stringify(backup.createFull(data))).posts.length, 1);
+  assert.equal(backup.parse(JSON.stringify(backup.create(data))).posts.length, 1);
 });
 
 test('saves a followed author post even when the feed card has no post ID', async () => {

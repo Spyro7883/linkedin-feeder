@@ -28,7 +28,7 @@
         const { people = [], posts = [], readKeys = {}, lastScanAt = 0 } = await api.storage.local.get(['people', 'posts', 'readKeys', 'lastScanAt']);
         // Never replace the last useful copy with an empty list.
         if (!people.length && !posts.length) return;
-        const snapshot = backup.createFull({ people, posts, readKeys, lastScanAt });
+        const snapshot = backup.create({ people, posts, readKeys, lastScanAt });
         const skipped = posts.length - snapshot.posts.length;
         const filename = await backupFilename();
         // Firefox denies data: URLs in downloads.download; background pages can

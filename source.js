@@ -13,6 +13,8 @@
       return { kind, url: `https://www.linkedin.com/${kind}/${id}/`, name: label };
     } catch { return null; }
   }
+  // The longest source name that is saved.
+  const MAX_NAME_LENGTH = 120;
   // For a profile, tab selects one of its activity lists.
   const ACTIVITY_TABS = ['all', 'reactions', 'comments'];
   function scanURL(value, tab = 'all') {
@@ -22,7 +24,7 @@
     if (source.kind === 'company') return `${source.url}posts/`;
     return source.url;
   }
-  const utils = { parseSource, scanURL, ACTIVITY_TABS };
+  const utils = { parseSource, scanURL, ACTIVITY_TABS, MAX_NAME_LENGTH };
   if (typeof module !== 'undefined' && module.exports) module.exports = utils;
   root.SourceUtils = utils;
 })(globalThis);

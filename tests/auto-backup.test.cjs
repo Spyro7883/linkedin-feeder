@@ -38,13 +38,13 @@ test('backs up existing and changed lists as independently importable files', as
   assert.equal(f.files[0].conflictAction, 'overwrite');
   assert.match(f.files[0].filename, /^linkedin-feeder-backups\/automatic-backup-[0-9TZ-]+\.json$/);
   assert.match(f.files[0].url, /^blob:/);
-  assert.equal(backup.parseFull(f.files[0].contents).sources.length, 1);
+  assert.equal(backup.parse(f.files[0].contents).sources.length, 1);
   assert.match(f.data.autoBackupStatus.message, /saved/i);
   f.change([source('https://www.linkedin.com/in/example/'), source('https://www.linkedin.com/in/other/')]);
   await tick();
   assert.equal(f.files.length, 1, 'changes are grouped until the scheduled backup');
   await f.fire();
-  assert.equal(backup.parseFull(f.files[1].contents).sources.length, 2);
+  assert.equal(backup.parse(f.files[1].contents).sources.length, 2);
   assert.equal(f.files[1].filename, f.files[0].filename, 'one installation updates one file');
   const reinstalled = fixture([source('https://www.linkedin.com/in/example/')]);
   await reinstalled.fire();
@@ -61,8 +61,8 @@ test('backs up changes to posts and read state', async () => {
   f.changeState('posts', [post]);
   f.changeState('readKeys', { [key]: true });
   await f.fire();
-  assert.equal(backup.parseFull(f.files.at(-1).contents).posts[0].text, post.text);
-  assert.equal(backup.parseFull(f.files.at(-1).contents).readKeys[key], true);
+  assert.equal(backup.parse(f.files.at(-1).contents).posts[0].text, post.text);
+  assert.equal(backup.parse(f.files.at(-1).contents).readKeys[key], true);
 });
 
 test('reports download errors and interruptions', async () => {

@@ -6,9 +6,9 @@ input.addEventListener('change', async () => {
     const file = input.files?.[0];
     if (!file) return;
     if (file.size > SourceBackup.MAX_BACKUP_SIZE) throw new Error('Backup exceeds the 10 MB limit.');
-    const incoming = SourceBackup.parseFull(await file.text());
+    const incoming = SourceBackup.parse(await file.text());
     const current = await chrome.storage.local.get(['people', 'posts', 'readKeys', 'lastScanAt']);
-    const result = SourceBackup.mergeFull(current, incoming);
+    const result = SourceBackup.merge(current, incoming);
     await chrome.storage.local.set({ people: result.people, posts: result.posts, readKeys: result.readKeys, lastScanAt: result.lastScanAt });
     importStatus.textContent = `Imported ${result.addedSources} new sources and ${result.addedPosts} posts. Existing posts and their read state were kept.`;
   } catch (error) { importStatus.textContent = error.message || 'Could not import sources.'; }
@@ -18,7 +18,7 @@ document.querySelector('#export').addEventListener('click', async () => {
   try {
     const state = await chrome.storage.local.get(['people', 'posts', 'readKeys', 'lastScanAt']);
     if (!(state.people || []).length && !(state.posts || []).length) throw new Error('There is nothing to export.');
-    const backup = SourceBackup.createFull(state);
+    const backup = SourceBackup.create(state);
     downloadJSON(backup, 'linkedin-feeder-backup.json');
     const skipped = (state.posts || []).length - backup.posts.length;
     exportStatus.textContent = `Exported ${backup.sources.length} sources and ${backup.posts.length} posts${skipped ? `; skipped ${skipped} invalid posts` : ''}. Keep the file private.`;

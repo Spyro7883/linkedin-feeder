@@ -8,7 +8,7 @@ function pageInteraction() {
 function pageName() {
   const segments = document.title.split('|').map(s => s.trim()).filter(Boolean);
   const name = segments.find(s => !/^(?:linkedin|activity|posts|groups|companies|feed)$/i.test(s));
-  return name && name.length <= 120 ? name : '';
+  return name && name.length <= SourceUtils.MAX_NAME_LENGTH ? name : '';
 }
 // Most cards show no post ID, but LinkedIn's initial page data links each card
 // key to one. Read it as text from scripts already in the page; never run it.
@@ -238,7 +238,7 @@ function readCard(card, people, page) {
   // A comment or quoted post inside a card is not a post of its own.
   if (!cardKeys(card).size && card.closest?.('[componentkey*="update-card-focus"]')) return null;
   const body = card.querySelector(LinkedInPage.BODY_SELECTOR);
-  const text = PostView.cleanText(body?.innerText || body?.textContent).slice(0, 4000);
+  const text = PostView.cleanText(body?.innerText || body?.textContent).slice(0, PostView.MAX_TEXT_LENGTH);
   const interaction = page.interaction
     ? { type: page.interaction, person: page.source }
     : Interactions.detect(card, people);
