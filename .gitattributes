@@ -1,0 +1,2 @@
+# Store text files with LF line endings, whatever Git tool makes the commit.
+* text=auto eol=lf
