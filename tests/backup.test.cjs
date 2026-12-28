@@ -1,6 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const Backup = require('../backup.js');
+const PostView = require('../post-view.js');
 
 const original = [
   { url: 'https://www.linkedin.com/in/example/', name: 'Example' },
@@ -115,11 +116,12 @@ test('checks every field of an imported post and keeps only the known ones', () 
 
 test('importing into a full list keeps the newest posts', () => {
   const post = i => ({ author: 'Example', authorUrl: original[0].url, url: `https://www.linkedin.com/feed/update/urn:li:activity:${BigInt(Date.UTC(2025, 0, 1) + i * 60000) << 22n}/`, text: `Post ${i}` });
-  const current = Array.from({ length: 500 }, (_, i) => post(i + 1));
-  const incoming = Backup.parse(JSON.stringify(Backup.create({ people: original, posts: [post(0), post(501)] })));
+  const limit = PostView.MAX_SAVED_POSTS;
+  const current = Array.from({ length: limit }, (_, i) => post(i + 1));
+  const incoming = Backup.parse(JSON.stringify(Backup.create({ people: original, posts: [post(0), post(limit + 1)] })));
   const merged = Backup.merge({ people: original, posts: current }, incoming);
-  assert.equal(merged.posts.length, 500);
+  assert.equal(merged.posts.length, limit);
   assert.equal(merged.addedPosts, 1);
-  assert.equal(merged.posts.some(item => item.text === 'Post 501'), true);
+  assert.equal(merged.posts.some(item => item.text === `Post ${limit + 1}`), true);
   assert.equal(merged.posts.some(item => ['Post 0', 'Post 1'].includes(item.text)), false);
 });

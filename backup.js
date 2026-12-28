@@ -4,7 +4,9 @@
 // only version 2 is written.
 (function (root) {
   const MAX_SOURCES = 5000;
-  const MAX_BACKUP_SIZE = 10 * 1024 * 1024;
+  // Enough for the fullest possible backup: 2000 posts of 4000 characters,
+  // each character up to 3 bytes in the file. A typical one is about 3 MB.
+  const MAX_BACKUP_SIZE = 25 * 1024 * 1024;
   const MAX_AUTHOR_LENGTH = 200;
   const MAX_DATE_TEXT_LENGTH = 64;
   const INTERACTIONS = ['commented', 'reacted', 'reposted'];

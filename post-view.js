@@ -1,6 +1,10 @@
 (function (root) {
-  // Storage keeps at most this many posts.
-  const MAX_SAVED_POSTS = 500;
+  // Storage keeps at most this many posts: about two and a half months of
+  // checks for a dozen sources, around 2.5 MB.
+  const MAX_SAVED_POSTS = 2000;
+  // The Feeder panel shows this many posts at first, then this many more each
+  // time "Show older posts" is selected.
+  const POSTS_PER_PAGE = 50;
   // The longest post text that is saved.
   const MAX_TEXT_LENGTH = 4000;
   // One saved record: the same post can be saved once per followed source and
@@ -22,12 +26,16 @@
   function cleanText(text) {
     return (text || '').trim().replace(/\s*(?:…|\.\.\.)\s*(?:(?:see )?more|(?:vezi )?mai mult(?:e)?|(?:ver )?más)$/i, '').trim();
   }
+  // Comparing texts normalizes the same saved posts again and again. The cache
+  // holds every saved post and the posts found on a page; when it is smaller
+  // than the saved list, it is emptied constantly and grouping is slow.
   const normalizedCache = new Map();
+  const MAX_CACHED_TEXTS = 2 * MAX_SAVED_POSTS;
   function normalized(text) {
     let value = normalizedCache.get(text);
     if (value === undefined) {
       value = cleanText(text).replace(/\s+/g, ' ');
-      if (normalizedCache.size > 1000) normalizedCache.clear();
+      if (normalizedCache.size > MAX_CACHED_TEXTS) normalizedCache.clear();
       normalizedCache.set(text, value);
     }
     return value;
@@ -48,17 +56,28 @@
       .sort((a, b) => b.time - a.time || a.index - b.index).slice(0, limit).map(item => item.index));
     return posts.filter((_, index) => kept.has(index));
   }
-  function latest(posts, people, limit = 50) {
+  // The posts of the followed sources, newest first. The copies of one post,
+  // saved for several sources or interactions, are grouped together.
+  function latest(posts, people) {
     const active = new Set(people.map(person => person.url));
-    const grouped = new Map();
+    const grouped = new Map(); // By post identity; a group can have two.
+    const groups = [];
+    // Groups that started without a LinkedIn ID. A group never gets back a
+    // local link once it has a real one, so only these can match a post with
+    // an ID by text. Searching every group instead is slow with 2000 posts.
+    const localGroups = [];
     for (const item of root.PostDate.sorted(posts.filter(post => active.has(post.authorUrl)))) {
       const id = identity(item.post);
       const local = root.PostDate.isLocal(item.post);
       // Distinct LinkedIn IDs are never merged by text: they may be reposts.
-      const existing = grouped.get(id) || [...new Set(grouped.values())].find(group =>
+      const existing = grouped.get(id) || (local ? groups : localGroups).find(group =>
         (local || root.PostDate.isLocal(group.post)) && sameText(group.post.text, item.post.text));
-      if (!existing) grouped.set(id, { ...item, id, members: [item.post] });
-      else {
+      if (!existing) {
+        const group = { ...item, id, members: [item.post] };
+        grouped.set(id, group);
+        groups.push(group);
+        if (local) localGroups.push(group);
+      } else {
         existing.members.push(item.post);
         const url = root.PostDate.isLocal(existing.post) ? item.post.url : existing.post.url;
         if (root.PostDate.isLocal(existing.post) && !local) { existing.id = id; grouped.set(id, existing); }
@@ -67,7 +86,7 @@
         if (existing.timestamp === null && item.timestamp !== null) existing.timestamp = item.timestamp;
       }
     }
-    return [...new Set(grouped.values())].slice(0, limit);
+    return groups;
   }
   // Opening a post once is enough. Another copy or interaction found later must
   // not turn it into a new notification.
@@ -75,7 +94,7 @@
   function unread(items, readKeys = {}) {
     return items.reduce((count, item) => count + (isRead(item, readKeys) ? 0 : 1), 0);
   }
-  const utils = { MAX_SAVED_POSTS, MAX_TEXT_LENGTH, key, identity, latest, isRead, unread, cleanText, sameText, keepNewest };
+  const utils = { MAX_SAVED_POSTS, POSTS_PER_PAGE, MAX_TEXT_LENGTH, key, identity, latest, isRead, unread, cleanText, sameText, keepNewest };
   if (typeof module !== 'undefined' && module.exports) {
     root.PostDate = root.PostDate || require('./post-date.js');
     module.exports = utils;

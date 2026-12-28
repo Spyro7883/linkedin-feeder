@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { key, latest, isRead, unread, keepNewest } = require('../post-view.js');
+const { key, latest, isRead, unread, keepNewest, MAX_SAVED_POSTS, POSTS_PER_PAGE } = require('../post-view.js');
 
 const source = 'https://www.linkedin.com/in/example/';
 const people = [{ url: source, name: 'Example' }];
@@ -10,13 +10,18 @@ function makePost(index, sourceUrl = source) {
   return { authorUrl: sourceUrl, url: `https://www.linkedin.com/feed/update/urn:li:activity:${id}/`, text: `Post ${index}` };
 }
 
-test('shows at most the latest 50 posts for currently followed sources', () => {
+test('shows every saved post of currently followed sources, newest first', () => {
   const posts = Array.from({ length: 55 }, (_, i) => makePost(i));
   posts.push(makePost(100, 'https://www.linkedin.com/in/other/'));
   const items = latest(posts, people);
-  assert.equal(items.length, 50);
+  assert.equal(items.length, 55);
   assert.equal(items[0].post.text, 'Post 54');
-  assert.equal(items[49].post.text, 'Post 5');
+  assert.equal(items[54].post.text, 'Post 0');
+});
+
+test('stores up to 2000 posts and shows them 50 at a time', () => {
+  assert.equal(MAX_SAVED_POSTS, 2000);
+  assert.equal(POSTS_PER_PAGE, 50);
 });
 
 test('read state is per source and post, and new items remain unread', () => {

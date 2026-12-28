@@ -77,7 +77,8 @@
     const possibleMatches = postUrl && source
       ? posts.filter(p => p.authorUrl === source.url && root.PostView.identity(p) === root.PostView.identity({ url: postUrl }))
       : [];
-    const top = root.PostView.latest(posts, people);
+    // The posts the Feeder panel shows before "Show older posts" is selected.
+    const top = root.PostView.latest(posts, people).slice(0, root.PostView.POSTS_PER_PAGE);
     const inTop50 = possibleMatches.length ? top.some(item => item.members.includes(possibleMatches[0])) : null;
     return {
       cardCount: cards.length,

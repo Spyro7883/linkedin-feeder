@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "My LinkedIn Feed for Feeder",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "description": "Save posts from selected LinkedIn profiles locally and display them in Feeder.",
   "permissions": ["storage", "alarms", "tabHide", "downloads"],
   "host_permissions": ["https://www.linkedin.com/*", "https://feeder.co/*"],

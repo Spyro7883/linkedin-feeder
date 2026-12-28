@@ -5,7 +5,7 @@ input.addEventListener('change', async () => {
   try {
     const file = input.files?.[0];
     if (!file) return;
-    if (file.size > SourceBackup.MAX_BACKUP_SIZE) throw new Error('Backup exceeds the 10 MB limit.');
+    if (file.size > SourceBackup.MAX_BACKUP_SIZE) throw new Error(`Backup exceeds the ${SourceBackup.MAX_BACKUP_SIZE / 1024 / 1024} MB limit.`);
     const incoming = SourceBackup.parse(await file.text());
     const current = await chrome.storage.local.get(['people', 'posts', 'readKeys', 'lastScanAt']);
     const result = SourceBackup.merge(current, incoming);

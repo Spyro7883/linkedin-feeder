@@ -161,6 +161,22 @@
   color: #aaaab6;
   font-size: 12px;
 }
+/* "Show older posts", below the list. */
+#sf-workspace .sf-more {
+  display: block;
+  width: 100%;
+  margin: 14px 0 4px;
+  padding: 11px 12px;
+  border: 1px solid #4a4a55;
+  border-radius: 8px;
+  background: transparent;
+  color: #bca9ff;
+  font: 14px system-ui;
+  cursor: pointer;
+}
+#sf-workspace .sf-more:hover {
+  background: #34343b;
+}
 
 /* ---- Unread dot and the ✓ button that replaces it on hover ---- */
 

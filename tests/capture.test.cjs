@@ -278,15 +278,16 @@ test('recognizes a post saved by an older version with the expand label', async 
 test('a full list drops the oldest post by date and ignores older finds', async () => {
   const url = time => `https://www.linkedin.com/feed/update/urn:li:activity:${BigInt(time) << 22n}/`;
   const start = Date.UTC(2025, 0, 1);
-  const posts = Array.from({ length: 500 }, (_, i) => ({ url: url(start + i * 60000), author: 'Example', authorUrl: example.url, text: `Post ${i}` }));
+  const limit = PostView.MAX_SAVED_POSTS;
+  const posts = Array.from({ length: limit }, (_, i) => ({ url: url(start + i * 60000), author: 'Example', authorUrl: example.url, text: `Post ${i}` }));
   const data = { people: [example], posts };
   await capturePage(data, [{ text: 'A very old post found today', href: url(Date.UTC(2020, 0, 1)) }]);
   assert.deepEqual(data.posts, posts);
   await capturePage(data, [{ text: 'A brand new post', href: url(Date.UTC(2025, 6, 1)) }]);
-  assert.equal(data.posts.length, 500);
+  assert.equal(data.posts.length, limit);
   assert.equal(data.posts[0].text, 'A brand new post');
   assert.equal(data.posts.some(post => post.text === 'Post 0'), false);
-  assert.equal(data.posts.some(post => post.text === 'Post 499'), true);
+  assert.equal(data.posts.some(post => post.text === `Post ${limit - 1}`), true);
 });
 
 const cardKey = letter => letter.repeat(43);

@@ -21,6 +21,7 @@ const nav = element('button', { id: 'sf-nav', type: 'button', ariaLabel: 'Open L
 ]);
 
 // The panel itself: the list of posts on the left, the selected post on the right.
+const summary = element('small');
 const list = element('div', { className: 'sf-list', ariaLabel: 'Post list' });
 const detail = element('div', { className: 'sf-detail', ariaLabel: 'Selected post' });
 const workspace = element('section', { id: 'sf-workspace', hidden: true, ariaLabel: 'LinkedIn posts' }, [
@@ -28,7 +29,7 @@ const workspace = element('section', { id: 'sf-workspace', hidden: true, ariaLab
     element('div', { className: 'sf-heading' }, [
       element('div', {}, [
         element('strong', { textContent: 'LinkedIn' }),
-        element('small', { textContent: 'Latest 50 saved posts' })
+        summary
       ]),
       element('button', { type: 'button', className: 'sf-close', textContent: 'Close', onclick: closeWorkspace })
     ]),
@@ -46,7 +47,12 @@ function closeWorkspace() {
 nav.addEventListener('click', () => {
   workspace.hidden = !workspace.hidden;
   nav.classList.toggle('sf-selected', !workspace.hidden);
-  if (!workspace.hidden) { positionWorkspace(); render(); }
+  if (!workspace.hidden) {
+    // Each time the panel opens, it starts again with the newest posts.
+    shownCount = PostView.POSTS_PER_PAGE;
+    positionWorkspace();
+    render();
+  }
 });
 
 // Choosing anything else in Feeder's sidebar closes the panel.
@@ -120,6 +126,8 @@ window.addEventListener('resize', positionWorkspace);
 
 let selectedKey = null;
 let renderRevision = 0;
+// How many posts the list shows; "Show older posts" adds more.
+let shownCount = PostView.POSTS_PER_PAGE;
 
 // Mark every saved copy of a post read or unread.
 async function setRead(item, value) {
@@ -165,15 +173,18 @@ async function render() {
   if (revision !== renderRevision) return;
   const names = new Map(people.map(person => [person.url, person.name]));
   const items = PostView.latest(posts, people);
+  // Every unread post counts, including those below "Show older posts".
   const count = PostView.unread(items, readKeys);
   navCount.textContent = count ? String(count) : '';
   nav.setAttribute('aria-label', `Open LinkedIn posts, ${count} unread`);
   if (workspace.hidden) return;
+  summary.textContent = `${items.length} saved ${items.length === 1 ? 'post' : 'posts'}`;
   renderList(items, names, readKeys);
   renderPost(items.find(item => item.id === selectedKey), names, readKeys);
 }
 
-// The posts grouped by day, keeping the list's scroll position.
+// The newest posts grouped by day, keeping the list's scroll position, and a
+// button for older posts when there are more.
 function renderList(items, names, readKeys) {
   const scroll = list.scrollTop;
   list.replaceChildren();
@@ -183,7 +194,7 @@ function renderList(items, names, readKeys) {
   }
   const dayFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
   let lastDay = null;
-  for (const item of items) {
+  for (const item of items.slice(0, shownCount)) {
     const date = item.timestamp !== null ? new Date(item.timestamp) : null;
     const day = date ? `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}` : 'unknown';
     if (day !== lastDay) {
@@ -193,7 +204,21 @@ function renderList(items, names, readKeys) {
     }
     list.append(listRow(item, names, readKeys));
   }
+  if (items.length > shownCount) list.append(olderPostsButton(items.length - shownCount));
   list.scrollTop = scroll;
+}
+
+// Below the list: show the next older posts, and how many are left.
+function olderPostsButton(remaining) {
+  return element('button', {
+    type: 'button',
+    className: 'sf-more',
+    textContent: `Show older posts (${remaining} more)`,
+    onclick: () => {
+      shownCount += PostView.POSTS_PER_PAGE;
+      render();
+    }
+  });
 }
 
 // One post in the list. The ✓ button beside it marks it read or unread

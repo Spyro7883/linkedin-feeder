@@ -31,15 +31,15 @@ function find(node, predicate) {
   return null;
 }
 
-test('sidebar opens a reading pane, marks a post read, and retains state when reopened', async () => {
+function findAll(node, predicate, found = []) {
+  if (predicate(node)) found.push(node);
+  for (const child of node.children) findAll(child, predicate, found);
+  return found;
+}
+
+// Run feeder.js on a fake Feeder page whose extension storage holds data.
+async function loadPanel(data) {
   const body = new Element('body'); const sidebar = new Element('aside'); body.append(sidebar);
-  const data = {
-    people: [{ url: 'https://www.linkedin.com/in/example/', name: 'Example' }],
-    posts: [
-      { authorUrl: 'https://www.linkedin.com/in/example/', author: 'Example', url: 'https://www.linkedin.com/feed/update/urn:li:activity:7258046469734400000/', text: 'Example post body' },
-      { authorUrl: 'https://www.linkedin.com/in/example/', author: 'Example', url: 'https://www.linkedin.com/feed/update/urn:li:activity:7258046469734400000/', text: 'Example post body', interaction: 'reposted' }
-    ]
-  };
   const storageListeners = [];
   const chrome = { storage: { local: {
     async get(keys) { const result = {}; for (const key of (Array.isArray(keys) ? keys : [keys])) result[key] = data[key]; return result; },
@@ -52,7 +52,20 @@ test('sidebar opens a reading pane, marks a post read, and retains state when re
   const flush = async () => { for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve)); };
   await flush();
   const nav = find(sidebar, el => el.id === 'sf-nav'); assert.ok(nav);
+  return { body, chrome, flush, nav };
+}
+
+test('sidebar opens a reading pane, marks a post read, and retains state when reopened', async () => {
+  const data = {
+    people: [{ url: 'https://www.linkedin.com/in/example/', name: 'Example' }],
+    posts: [
+      { authorUrl: 'https://www.linkedin.com/in/example/', author: 'Example', url: 'https://www.linkedin.com/feed/update/urn:li:activity:7258046469734400000/', text: 'Example post body' },
+      { authorUrl: 'https://www.linkedin.com/in/example/', author: 'Example', url: 'https://www.linkedin.com/feed/update/urn:li:activity:7258046469734400000/', text: 'Example post body', interaction: 'reposted' }
+    ]
+  };
+  const { body, chrome, flush, nav } = await loadPanel(data);
   nav.listeners.click(); await flush();
+  assert.equal(find(body, el => el.className === 'sf-more'), null, 'no button when every post is shown');
   const dot = find(body, el => el.className === 'sf-dot'); assert.equal(dot.hidden, false);
   const toggle = () => find(body, el => el.className === 'sf-toggle');
   assert.equal(toggle().title, 'Mark read');
@@ -76,4 +89,31 @@ test('sidebar opens a reading pane, marks a post read, and retains state when re
   assert.equal(find(body, el => el.className === 'sf-count').textContent, '', 'a later interaction does not notify again');
   await find(body, el => el.textContent === 'Mark unread').onclick(); await flush();
   assert.equal(find(body, el => el.className === 'sf-count').textContent, '1');
+});
+
+test('shows 50 posts at a time and counts every unread post', async () => {
+  const source = 'https://www.linkedin.com/in/example/';
+  const post = i => ({ authorUrl: source, author: 'Example', url: `https://www.linkedin.com/feed/update/urn:li:activity:${BigInt(Date.UTC(2026, 11, 1) + i * 3600000) << 22n}/`, text: `Post ${i}` });
+  const data = { people: [{ url: source, name: 'Example' }], posts: Array.from({ length: 120 }, (_, i) => post(i)) };
+  const { body, flush, nav } = await loadPanel(data);
+  assert.equal(find(body, el => el.className === 'sf-count').textContent, '120', 'unread posts not shown yet are counted');
+  nav.listeners.click(); await flush();
+  const rows = () => findAll(body, el => el.className === 'sf-item');
+  const more = () => find(body, el => el.className === 'sf-more');
+  assert.equal(find(body, el => el.tagName === 'small').textContent, '120 saved posts');
+  assert.equal(rows().length, 50);
+  assert.equal(rows()[0].children[0].textContent, 'Post 119', 'newest first');
+  assert.equal(more().textContent, 'Show older posts (70 more)');
+  more().onclick(); await flush();
+  assert.equal(rows().length, 100);
+  assert.equal(rows()[99].children[0].textContent, 'Post 20');
+  assert.equal(more().textContent, 'Show older posts (20 more)');
+  more().onclick(); await flush();
+  assert.equal(rows().length, 120);
+  assert.equal(more(), null, 'no button once every post is shown');
+  await find(body, el => el.className === 'sf-toggle').onclick(); await flush();
+  assert.equal(rows().length, 120, 'older posts stay shown while the panel is open');
+  assert.equal(find(body, el => el.className === 'sf-count').textContent, '119');
+  nav.listeners.click(); nav.listeners.click(); await flush();
+  assert.equal(rows().length, 50, 'reopening the panel starts again with the newest 50');
 });
