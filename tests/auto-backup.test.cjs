@@ -1,5 +1,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const fs = require('node:fs');
+const path = require('node:path');
 const backup = require('../backup.js');
 const { start } = require('../auto-backup.js');
 
@@ -7,7 +10,9 @@ const tick = () => new Promise(resolve => setTimeout(resolve, 30));
 // Monday 28 December 2026, at noon local time.
 const MONDAY = new Date(2026, 11, 28, 12);
 const daysAfter = (date, days) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + days, 12);
-function fixture(people, today = MONDAY) {
+// With chrome: true, the backup cannot create blob URLs itself, like Chrome's
+// service worker: it must use the offscreen document (offscreen.js).
+function fixture(people, today = MONDAY, { chrome = false } = {}) {
   const clock = { today };
   const data = { people };
   const files = [];
@@ -26,8 +31,31 @@ function fixture(people, today = MONDAY) {
       onChanged: { addListener(fn) { downloadListener = fn; } }
     }
   };
-  start(api, backup, { now: () => clock.today });
-  return { data, files, clock, async fire() { await tick(); alarms.delete('linkedin-backup-pending'); alarmListener({ name: 'linkedin-backup-pending' }); await tick(); }, change(people) { data.people = people; storageListener({ people: { newValue: people } }, 'local'); },
+  // The offscreen document runs the real offscreen.js while it is open.
+  const offscreen = { log: [], revoked: [], listener: null };
+  if (chrome) {
+    const code = fs.readFileSync(path.join(__dirname, '..', 'offscreen.js'), 'utf8');
+    const pageURL = { createObjectURL: blob => URL.createObjectURL(blob), revokeObjectURL: url => { offscreen.revoked.push(url); URL.revokeObjectURL(url); } };
+    api.offscreen = {
+      async createDocument(parameters) {
+        if (offscreen.listener) throw new Error('Only a single offscreen document may be created.');
+        offscreen.log.push(['create', parameters]);
+        vm.runInNewContext(code, { chrome: { runtime: { onMessage: { addListener(fn) { offscreen.listener = fn; } } } }, URL: pageURL, Blob });
+      },
+      async closeDocument() { offscreen.log.push(['close']); offscreen.listener = null; }
+    };
+    api.runtime = {
+      async getContexts() { return offscreen.listener ? [{ contextType: 'OFFSCREEN_DOCUMENT' }] : []; },
+      async sendMessage(message) {
+        if (!offscreen.listener) throw new Error('Could not establish connection. Receiving end does not exist.');
+        let response;
+        offscreen.listener(message, {}, value => { response = value; });
+        return response;
+      }
+    };
+  }
+  start(api, backup, { now: () => clock.today, ...(chrome ? { canCreateBlobURLs: false } : {}) });
+  return { data, files, clock, offscreen, async fire() { await tick(); alarms.delete('linkedin-backup-pending'); alarmListener({ name: 'linkedin-backup-pending' }); await tick(); }, change(people) { data.people = people; storageListener({ people: { newValue: people } }, 'local'); },
     changeState(key, value) { data[key] = value; storageListener({ [key]: { newValue: value } }, 'local'); },
     fail() { fail = true; }, interrupt(id) { downloadListener({ id, state: { current: 'interrupted' } }); } };
 }
@@ -91,4 +119,31 @@ test('reports download errors and interruptions', async () => {
   const g = fixture([source('https://www.linkedin.com/in/example/')]); await g.fire();
   g.interrupt(1); await tick();
   assert.match(g.data.autoBackupStatus.message, /failed/i);
+});
+
+test('in Chrome, the offscreen document makes the file, then closes', async () => {
+  const f = fixture([source('https://www.linkedin.com/in/example/')], MONDAY, { chrome: true });
+  await f.fire();
+  assert.equal(f.files.length, 1);
+  assert.equal(f.files[0].filename, 'linkedin-feeder-backups/automatic-backup-chrome-1-monday.json',
+    'Chrome writes its own files, so it cannot replace a Firefox backup of the same day');
+  assert.match(f.files[0].url, /^blob:/);
+  assert.equal(backup.parse(f.files[0].contents).sources.length, 1);
+  assert.match(f.data.autoBackupStatus.message, /saved/i);
+  assert.deepEqual(f.offscreen.log[0], ['create', { url: 'offscreen.html', reasons: ['BLOBS'], justification: 'Create the automatic backup file for download.' }]);
+  assert.deepEqual(f.offscreen.revoked, [f.files[0].url], 'the file is released once downloaded');
+  assert.deepEqual(f.offscreen.log.at(-1), ['close'], 'the document closes when no file is left');
+  f.change([source('https://www.linkedin.com/in/example/'), source('https://www.linkedin.com/in/other/')]);
+  await f.fire();
+  assert.equal(backup.parse(f.files[1].contents).sources.length, 2);
+  assert.equal(f.offscreen.log.filter(([action]) => action === 'create').length, 2, 'the next backup opens it again');
+});
+
+test('in Chrome, a failed download releases the file and closes the document', async () => {
+  const f = fixture([source('https://www.linkedin.com/in/example/')], MONDAY, { chrome: true });
+  f.fail();
+  await f.fire();
+  assert.match(f.data.autoBackupStatus.message, /failed.*disk error/i);
+  assert.equal(f.offscreen.revoked.length, 1);
+  assert.deepEqual(f.offscreen.log.at(-1), ['close']);
 });

@@ -12,6 +12,9 @@ from zipfile import ZIP_DEFLATED, ZipFile
 ROOT = Path(__file__).resolve().parent
 OUTPUT_DIR = ROOT.parent.parent / 'outputs'
 FIREFOX_ID = '{bef07de3-7152-413a-8ed4-3d944ccc1945}'
+# Used only in Chrome (offscreen.html and offscreen.js make the automatic
+# backup file there). Firefox does not know this permission: leave it out.
+CHROME_ONLY_PERMISSIONS = ('offscreen',)
 FILES = (
     'auto-backup.js', 'background.js', 'backup.js', 'backup-page.css', 'backup-page.html', 'backup-page.js',
     'diagnostic.js', 'download-json.js', 'feeder.css', 'feeder.js',
@@ -28,6 +31,7 @@ def build():
     missing = [name for name in FILES if not (ROOT / name).is_file()]
     if missing:
         raise FileNotFoundError(f'Missing extension files: {missing}')
+    manifest['permissions'] = [name for name in manifest['permissions'] if name not in CHROME_ONLY_PERMISSIONS]
     manifest['browser_specific_settings'] = {
         'gecko': {
             'id': FIREFOX_ID,
