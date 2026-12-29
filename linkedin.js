@@ -197,7 +197,7 @@ function schedule() {
 
 // Save the posts of followed sources from the cards on this page.
 async function captureCards() {
-  const { people = [], posts = [] } = await chrome.storage.local.get(['people', 'posts']);
+  const { people = [], posts = [], starredKeys = {} } = await chrome.storage.local.get(['people', 'posts', 'starredKeys']);
   readPagePostIds();
   const cards = document.querySelectorAll(LinkedInPage.CARD_SELECTOR);
   const page = await describePage(people);
@@ -213,13 +213,13 @@ async function captureCards() {
     if (page.source && result.text) pageReady = true;
     found.push(result);
   }
-  let merged = mergeFound(posts, found);
-  if (merged.posts || merged.changes.movedReadKeys.length) {
+  let merged = mergeFound(posts, found, starredKeys);
+  if (merged.posts || merged.changes.movedKeys.length) {
     // Reading the page took time: another tab or an import may have saved
     // posts since. Merge again with the posts saved now, under the lock.
     await StoreLock.run(chrome.runtime, async () => {
-      const saved = (await chrome.storage.local.get('posts')).posts || [];
-      merged = mergeFound(saved, found);
+      const now = await chrome.storage.local.get(['posts', 'starredKeys']);
+      merged = mergeFound(now.posts || [], found, now.starredKeys || {});
       await saveChanges(merged, cards.length, Boolean(page.source));
     });
   } else {
@@ -231,11 +231,11 @@ async function captureCards() {
 
 // The saved posts with the posts found on this page added or improved. posts
 // is null when they are unchanged, including when every post found is too
-// old to be kept.
-function mergeFound(saved, found) {
+// old to be kept. Starred posts are kept when the list is full.
+function mergeFound(saved, found, starredKeys) {
   const changes = startChanges(saved);
   for (const { post, visibleURL } of found) savePost(changes, post, visibleURL);
-  const kept = PostView.keepNewest([...changes.added, ...changes.saved]);
+  const kept = PostView.keepNewest([...changes.added, ...changes.saved], undefined, starredKeys);
   const changed = kept.length !== saved.length || kept.some((post, index) => post !== saved[index]);
   return { changes, posts: changed ? kept : null };
 }
@@ -313,7 +313,7 @@ function startChanges(posts) {
     saved: [...posts], // Saved posts; a better copy can replace one.
     added: [], // Posts found for the first time on this page.
     keys: new Set(posts.map(PostView.key)),
-    movedReadKeys: [], // [old key, new key] for posts that got their real link.
+    movedKeys: [], // [old key, new key] for posts that got their real link.
     identified: 0 // Cards of followed sources not yet saved under their key.
   };
 }
@@ -363,7 +363,7 @@ function improveSavedCopy(changes, post, key, visibleURL) {
   // and keep the read state under the new key.
   if (!cardIsLocal) {
     next.url = post.url;
-    changes.movedReadKeys.push([PostView.key(old), key]);
+    changes.movedKeys.push([PostView.key(old), key]);
     changes.keys.add(key);
   }
   if (next.url !== old.url || next.text !== old.text || next.publishedAtApprox !== old.publishedAtApprox) {
@@ -389,18 +389,25 @@ async function saveChanges({ changes, posts }, cardCount, onActivityPage) {
     }
   };
   if (posts) update.posts = posts;
-  if (changes.movedReadKeys.length) update.readKeys = await moveReadState(changes.movedReadKeys);
+  if (changes.movedKeys.length) Object.assign(update, await moveMarks(changes.movedKeys));
   await chrome.storage.local.set(update);
 }
 
-// A post that got its real link stays read under its new key.
-async function moveReadState(moves) {
-  const { readKeys = {} } = await chrome.storage.local.get('readKeys');
-  const next = { ...readKeys };
-  for (const [oldKey, newKey] of moves) {
-    if (next[oldKey]) { next[newKey] = true; delete next[oldKey]; }
+// A post that got its real link stays read, and starred, under its new key.
+// Only the lists with a mark to move are returned.
+async function moveMarks(moves) {
+  const stored = await chrome.storage.local.get(['readKeys', 'starredKeys']);
+  const update = {};
+  for (const name of ['readKeys', 'starredKeys']) {
+    const marks = stored[name] || {};
+    if (!moves.some(([oldKey]) => marks[oldKey])) continue;
+    const next = { ...marks };
+    for (const [oldKey, newKey] of moves) {
+      if (next[oldKey]) { next[newKey] = true; delete next[oldKey]; }
+    }
+    update[name] = next;
   }
-  return next;
+  return update;
 }
 
 // ---- Background checks and diagnostics ----

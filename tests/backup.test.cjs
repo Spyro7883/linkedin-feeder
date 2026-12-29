@@ -140,3 +140,28 @@ test('importing into a full list keeps the newest posts', () => {
   assert.equal(merged.posts.some(item => item.text === `Post ${limit + 1}`), true);
   assert.equal(merged.posts.some(item => ['Post 0', 'Post 1'].includes(item.text)), false);
 });
+
+test('stars are backed up and restored, and backups without stars still import', () => {
+  const post = { author: 'Example', authorUrl: original[0].url, url: 'https://www.linkedin.com/posts/example/', text: 'Example text' };
+  const key = JSON.stringify([post.authorUrl, post.url]);
+  const snapshot = Backup.create({ people: original, posts: [post], starredKeys: { [key]: true } });
+  const parsed = Backup.parse(JSON.stringify(snapshot));
+  assert.equal(parsed.starredKeys[key], true);
+  assert.equal(Backup.merge({}, parsed).starredKeys[key], true);
+  // Like read state, a post already saved keeps its current star, even none.
+  assert.equal(Backup.merge({ people: original, posts: [post], starredKeys: {} }, parsed).starredKeys[key], undefined);
+  const { starredKeys, ...older } = snapshot;
+  assert.deepEqual(Backup.parse(JSON.stringify(older)).starredKeys, {});
+});
+
+test('importing into a full list keeps starred posts, however old', () => {
+  const author = original[0].url;
+  const urlAt = time => `https://www.linkedin.com/feed/update/urn:li:activity:${BigInt(time) << 22n}/`;
+  const old = { author: 'Example', authorUrl: author, url: urlAt(Date.UTC(2024, 0, 1)), text: 'An old starred post' };
+  const newer = Array.from({ length: PostView.MAX_SAVED_POSTS }, (_, i) => ({ author: 'Example', authorUrl: author, url: urlAt(Date.UTC(2026, 0, 1) + i * 60000), text: `Post ${i}` }));
+  const incoming = Backup.parse(JSON.stringify(Backup.create({ people: original, posts: newer })));
+  const merged = Backup.merge({ people: original, posts: [old], starredKeys: { [PostView.key(old)]: true } }, incoming);
+  assert.equal(merged.posts.length, PostView.MAX_SAVED_POSTS);
+  assert.equal(merged.posts.some(post => PostView.key(post) === PostView.key(old)), true);
+  assert.equal(merged.starredKeys[PostView.key(old)], true);
+});

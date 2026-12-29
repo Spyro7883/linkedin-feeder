@@ -118,9 +118,9 @@
 
   // ---- Read state and last check ----
 
-  // The read state of the given posts only.
-  function validateReadKeys(input, posts) {
-    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid read state.');
+  // The read state (or the stars) of the given posts only.
+  function validateReadKeys(input, posts, what = 'read state') {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error(`Invalid ${what}.`);
     const result = {};
     for (const post of posts) {
       const key = root.PostView.key(post);
@@ -137,7 +137,7 @@
   // ---- Backup files ----
 
   // A backup of the extension's current storage.
-  function create({ people = [], posts = [], readKeys = {}, lastScanAt = 0 }) {
+  function create({ people = [], posts = [], readKeys = {}, starredKeys = {}, lastScanAt = 0 }) {
     const validPosts = usablePosts(posts).slice(0, MAX_BACKUP_POSTS);
     return {
       format: 'linkedin-feeder-backup',
@@ -146,6 +146,7 @@
       sources: validateSources(people),
       posts: validPosts,
       readKeys: validateReadKeys(readKeys, validPosts),
+      starredKeys: validateReadKeys(starredKeys, validPosts, 'stars'),
       lastScanAt: validScanTime(lastScanAt)
     };
   }
@@ -156,7 +157,7 @@
     let data;
     try { data = JSON.parse(text); } catch { throw new Error('The backup is not valid JSON.'); }
     if (data?.format === 'linkedin-feeder-sources' && data.version === 1) {
-      return { sources: validateSources(data.sources), posts: [], readKeys: {}, lastScanAt: 0 };
+      return { sources: validateSources(data.sources), posts: [], readKeys: {}, starredKeys: {}, lastScanAt: 0 };
     }
     if (data?.format !== 'linkedin-feeder-backup' || data.version !== 2) throw new Error('Unsupported backup format.');
     const posts = validatePosts(data.posts);
@@ -164,12 +165,15 @@
       sources: validateSources(data.sources),
       posts,
       readKeys: validateReadKeys(data.readKeys, posts),
+      // Backups made before posts could be starred have none.
+      starredKeys: data.starredKeys === undefined ? {} : validateReadKeys(data.starredKeys, posts, 'stars'),
       lastScanAt: validScanTime(data.lastScanAt)
     };
   }
 
   // Add an imported backup to the current storage. Nothing already saved is
-  // replaced: existing sources and posts keep their names, text and read state.
+  // replaced: existing sources and posts keep their names, text, read state
+  // and stars.
   function merge(current, incoming) {
     const sources = mergeSources(current.people || [], incoming.sources);
     const currentPosts = usablePosts(current.posts);
@@ -181,18 +185,24 @@
       seen.add(key);
       addedPosts.push(post);
     }
-    // When there are too many, the oldest are dropped, imported or not.
-    const posts = root.PostView.keepNewest([...currentPosts, ...addedPosts]);
-    // Existing posts keep their current read state, even when unread;
-    // imported posts take the state saved in the backup.
+    // Existing posts keep their current read state and star, even none;
+    // imported posts take those saved in the backup.
     const readKeys = {
       ...validateReadKeys(current.readKeys || {}, currentPosts),
       ...validateReadKeys(incoming.readKeys, addedPosts)
     };
+    const starredKeys = {
+      ...validateReadKeys(current.starredKeys || {}, currentPosts, 'stars'),
+      ...validateReadKeys(incoming.starredKeys || {}, addedPosts, 'stars')
+    };
+    // When there are too many, the oldest are dropped, imported or not;
+    // starred posts are kept.
+    const posts = root.PostView.keepNewest([...currentPosts, ...addedPosts], undefined, starredKeys);
     return {
       people: sources.sources,
       posts,
       readKeys: validateReadKeys(readKeys, posts),
+      starredKeys: validateReadKeys(starredKeys, posts, 'stars'),
       lastScanAt: Math.max(validScanTime(current.lastScanAt), validScanTime(incoming.lastScanAt)),
       addedSources: sources.added,
       addedPosts: addedPosts.filter(post => posts.includes(post)).length

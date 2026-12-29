@@ -95,3 +95,25 @@ test('exporting saves the full backup as one JSON file', async () => {
   assert.equal(downloads[0].content.sources[0].url, source.url);
   assert.match(elements['#export-status'].textContent, /Exported 1 sources and 0 posts/);
 });
+
+test('importing and exporting keep the stars', async () => {
+  const data = { people: [], posts: [], readKeys: {} };
+  const elements = {};
+  for (const id of ['#import-status', '#export-status', '#backup-file', '#export']) {
+    elements[id] = { textContent: '', value: '', files: [], events: {}, addEventListener(name, fn) { this.events[name] = fn; }, focus() {} };
+  }
+  const source = { url: 'https://www.linkedin.com/in/example/', name: 'Example' };
+  const post = { author: 'Example', authorUrl: source.url, url: 'https://www.linkedin.com/posts/example/', text: 'Example post' };
+  const key = JSON.stringify([post.authorUrl, post.url]);
+  const text = JSON.stringify(SourceBackup.create({ people: [source], posts: [post], starredKeys: { [key]: true } }));
+  elements['#backup-file'].files = [{ size: text.length, async text() { return text; } }];
+  const downloads = [];
+  const context = { document: { querySelector: id => elements[id] }, chrome: { storage: { local: { async get() { return data; }, async set(value) { Object.assign(data, value); } } } },
+    SourceBackup, StoreLock, location: { hash: '#import' }, downloadJSON: (value, name) => downloads.push(value) };
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'backup-page.js'), 'utf8'), context);
+  await elements['#backup-file'].events.change();
+  assert.equal(data.starredKeys[key], true);
+  await elements['#export'].events.click();
+  assert.equal(downloads[0].starredKeys[key], true);
+});

@@ -55,7 +55,7 @@ function fixture(people, today = MONDAY, { chrome = false } = {}) {
     };
   }
   start(api, backup, { now: () => clock.today, ...(chrome ? { canCreateBlobURLs: false } : {}) });
-  return { data, files, clock, offscreen, async fire() { await tick(); alarms.delete('linkedin-backup-pending'); alarmListener({ name: 'linkedin-backup-pending' }); await tick(); }, change(people) { data.people = people; storageListener({ people: { newValue: people } }, 'local'); },
+  return { data, files, clock, offscreen, alarms, async fire() { await tick(); alarms.delete('linkedin-backup-pending'); alarmListener({ name: 'linkedin-backup-pending' }); await tick(); }, change(people) { data.people = people; storageListener({ people: { newValue: people } }, 'local'); },
     changeState(key, value) { data[key] = value; storageListener({ [key]: { newValue: value } }, 'local'); },
     fail() { fail = true; }, interrupt(id) { downloadListener({ id, state: { current: 'interrupted' } }); } };
 }
@@ -146,4 +146,16 @@ test('in Chrome, a failed download releases the file and closes the document', a
   assert.match(f.data.autoBackupStatus.message, /failed.*disk error/i);
   assert.equal(f.offscreen.revoked.length, 1);
   assert.deepEqual(f.offscreen.log.at(-1), ['close']);
+});
+
+test('starring a post starts a backup, which holds the stars', async () => {
+  const f = fixture([source('https://www.linkedin.com/in/example/')]); await f.fire();
+  const post = { author: 'Example', authorUrl: 'https://www.linkedin.com/in/example/', url: 'https://www.linkedin.com/posts/example/', text: 'Example post' };
+  const key = JSON.stringify([post.authorUrl, post.url]);
+  f.data.posts = [post];
+  f.alarms.clear();
+  f.changeState('starredKeys', { [key]: true }); await tick();
+  assert.equal(f.alarms.has('linkedin-backup-pending'), true, 'a star alone schedules a backup');
+  await f.fire();
+  assert.equal(backup.parse(f.files.at(-1).contents).starredKeys[key], true);
 });

@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { key, latest, isRead, unread, keepNewest, MAX_SAVED_POSTS, POSTS_PER_PAGE } = require('../post-view.js');
+const { key, latest, isRead, isStarred, unread, keepNewest, MAX_SAVED_POSTS, POSTS_PER_PAGE } = require('../post-view.js');
 
 const source = 'https://www.linkedin.com/in/example/';
 const people = [{ url: source, name: 'Example' }];
@@ -90,4 +90,19 @@ test('a full list keeps a new reaction to an older post, ranked by when it was f
   assert.equal(kept.includes(reaction), true, 'the reaction was found today');
   assert.equal(kept.includes(oldPost), false, 'an old post found today without an interaction is still too old');
   assert.equal(kept.includes(recent[0]), false, 'the oldest recent post makes room');
+});
+
+test('a starred post is kept when the list is full, however old', () => {
+  const old = makePost(1), middle = makePost(2), recent = makePost(3);
+  assert.deepEqual(keepNewest([old, middle, recent], 2, { [key(old)]: true }), [old, recent]);
+  assert.deepEqual(keepNewest([old, middle, recent], 2), [middle, recent], 'without stars, the oldest goes');
+});
+
+test('a post is starred when any of its saved copies is', () => {
+  const post = makePost(1);
+  const reaction = { ...post, authorUrl: 'https://www.linkedin.com/in/other/', interaction: 'reacted' };
+  const [item] = latest([post, reaction], [...people, { url: reaction.authorUrl, name: 'Other' }]);
+  assert.equal(item.members.length, 2);
+  assert.equal(isStarred(item, { [key(reaction)]: true }), true);
+  assert.equal(isStarred(item, {}), false);
 });

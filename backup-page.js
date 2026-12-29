@@ -9,18 +9,20 @@ input.addEventListener('change', async () => {
     const incoming = SourceBackup.parse(await file.text());
     // A LinkedIn tab may be saving posts now: merge under the lock.
     const result = await StoreLock.run(chrome.runtime, async () => {
-      const current = await chrome.storage.local.get(['people', 'posts', 'readKeys', 'lastScanAt']);
+      const current = await chrome.storage.local.get(['people', 'posts', 'readKeys', 'starredKeys', 'lastScanAt']);
       const merged = SourceBackup.merge(current, incoming);
-      await chrome.storage.local.set({ people: merged.people, posts: merged.posts, readKeys: merged.readKeys, lastScanAt: merged.lastScanAt });
+      await chrome.storage.local.set({
+        people: merged.people, posts: merged.posts, readKeys: merged.readKeys, starredKeys: merged.starredKeys, lastScanAt: merged.lastScanAt
+      });
       return merged;
     });
-    importStatus.textContent = `Imported ${result.addedSources} new sources and ${result.addedPosts} posts. Existing posts and their read state were kept.`;
+    importStatus.textContent = `Imported ${result.addedSources} new sources and ${result.addedPosts} posts. Existing posts, their read state and stars were kept.`;
   } catch (error) { importStatus.textContent = error.message || 'Could not import sources.'; }
   finally { input.value = ''; }
 });
 document.querySelector('#export').addEventListener('click', async () => {
   try {
-    const state = await chrome.storage.local.get(['people', 'posts', 'readKeys', 'lastScanAt']);
+    const state = await chrome.storage.local.get(['people', 'posts', 'readKeys', 'starredKeys', 'lastScanAt']);
     if (!(state.people || []).length && !(state.posts || []).length) throw new Error('There is nothing to export.');
     const backup = SourceBackup.create(state);
     downloadJSON(backup, 'linkedin-feeder-backup.json');

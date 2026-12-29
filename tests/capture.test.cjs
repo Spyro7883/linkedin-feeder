@@ -397,3 +397,24 @@ test('labels posts from the reactions and comments lists and skips nested commen
     assert.deepEqual(data.posts.map(post => [post.text, post.interaction]), [[longText, interaction]]);
   }
 });
+
+test('a full list keeps a starred post, however old', async () => {
+  const url = time => `https://www.linkedin.com/feed/update/urn:li:activity:${BigInt(time) << 22n}/`;
+  const start = Date.UTC(2025, 0, 1);
+  const limit = PostView.MAX_SAVED_POSTS;
+  const posts = Array.from({ length: limit }, (_, i) => ({ url: url(start + i * 60000), author: 'Example', authorUrl: example.url, text: `Post ${i}` }));
+  const data = { people: [example], posts, starredKeys: { [PostView.key(posts[0])]: true } };
+  await capturePage(data, [{ text: 'A brand new post', href: url(Date.UTC(2025, 6, 1)) }]);
+  assert.equal(data.posts.length, limit);
+  assert.equal(data.posts.some(post => post.text === 'Post 0'), true, 'the oldest post is starred');
+  assert.equal(data.posts.some(post => post.text === 'Post 1'), false, 'the oldest unstarred post makes room');
+});
+
+test('a starred post without an ID keeps its star when it gets its LinkedIn link', async () => {
+  const data = { people: [example], posts: [] };
+  await capturePage(data, [{ text: longText, key: cardKey('a') }]);
+  data.starredKeys = { [PostView.key(data.posts[0])]: true };
+  await capturePage(data, [{ text: longText, key: cardKey('a') }], [pageData(cardKey('a'), rootURN)]);
+  assert.equal(data.posts[0].url, rootURL);
+  assert.deepEqual(data.starredKeys, { [PostView.key(data.posts[0])]: true });
+});

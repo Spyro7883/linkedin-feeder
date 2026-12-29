@@ -50,15 +50,18 @@
   // in. Without a publication date, use the time the post was saved. A
   // reaction or comment is as recent as the later of the post and the time it
   // was found: a followed person can react today to a post from last year.
-  function keepNewest(posts, limit = MAX_SAVED_POSTS) {
+  // Starred posts (starredKeys) are kept first, however old.
+  function keepNewest(posts, limit = MAX_SAVED_POSTS, starredKeys = {}) {
     if (posts.length <= limit) return posts;
     const age = post => {
       const found = Date.parse(post.capturedAt) || 0;
       const published = root.PostDate.estimate(post);
       return post.interaction ? Math.max(published ?? 0, found) : published ?? found;
     };
-    const kept = new Set(posts.map((post, index) => ({ index, time: age(post) }))
-      .sort((a, b) => b.time - a.time || a.index - b.index).slice(0, limit).map(item => item.index));
+    const starred = post => Boolean(starredKeys[key(post)]);
+    const kept = new Set(posts.map((post, index) => ({ index, time: age(post), starred: starred(post) }))
+      .sort((a, b) => b.starred - a.starred || b.time - a.time || a.index - b.index)
+      .slice(0, limit).map(item => item.index));
     return posts.filter((_, index) => kept.has(index));
   }
   // The posts of the followed sources, newest first. The copies of one post,
@@ -96,10 +99,12 @@
   // Opening a post once is enough. Another copy or interaction found later must
   // not turn it into a new notification.
   function isRead(item, readKeys = {}) { return item.members.some(post => Boolean(readKeys[key(post)])); }
+  // Starring any copy of a post stars the post.
+  function isStarred(item, starredKeys = {}) { return item.members.some(post => Boolean(starredKeys[key(post)])); }
   function unread(items, readKeys = {}) {
     return items.reduce((count, item) => count + (isRead(item, readKeys) ? 0 : 1), 0);
   }
-  const utils = { MAX_SAVED_POSTS, POSTS_PER_PAGE, MAX_TEXT_LENGTH, key, identity, latest, isRead, unread, cleanText, sameText, keepNewest };
+  const utils = { MAX_SAVED_POSTS, POSTS_PER_PAGE, MAX_TEXT_LENGTH, key, identity, latest, isRead, isStarred, unread, cleanText, sameText, keepNewest };
   if (typeof module !== 'undefined' && module.exports) {
     root.PostDate = root.PostDate || require('./post-date.js');
     module.exports = utils;

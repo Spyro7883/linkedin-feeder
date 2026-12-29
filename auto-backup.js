@@ -90,11 +90,11 @@
       if (running) { await schedule(); return; }
       running = true;
       try {
-        const { people = [], posts = [], readKeys = {}, lastScanAt = 0 } =
-          await api.storage.local.get(['people', 'posts', 'readKeys', 'lastScanAt']);
+        const { people = [], posts = [], readKeys = {}, starredKeys = {}, lastScanAt = 0 } =
+          await api.storage.local.get(['people', 'posts', 'readKeys', 'starredKeys', 'lastScanAt']);
         // Never replace a useful copy with an empty list.
         if (!people.length && !posts.length) return;
-        const snapshot = backup.create({ people, posts, readKeys, lastScanAt });
+        const snapshot = backup.create({ people, posts, readKeys, starredKeys, lastScanAt });
         const skipped = posts.length - snapshot.posts.length;
         const filename = backupFilename(now(), browserName);
         const url = await files.create(JSON.stringify(snapshot, null, 2));
@@ -144,7 +144,7 @@
     }
 
     api.storage.onChanged.addListener((changes, area) => {
-      if (area === 'local' && (changes.people || changes.posts || changes.readKeys || changes.lastScanAt)) {
+      if (area === 'local' && (changes.people || changes.posts || changes.readKeys || changes.starredKeys || changes.lastScanAt)) {
         schedule().catch(() => {});
       }
     });
