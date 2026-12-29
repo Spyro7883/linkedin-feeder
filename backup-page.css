@@ -1,25 +1,32 @@
-/* The backup page (backup-page.html). It follows the browser's light or dark
-   theme; the colors below are the dark ones. */
+/* The backup page (backup-page.html). theme.js gives it the background and
+   text colors of the Feeder theme in use (--page, --text) and sets
+   data-theme; until then, it follows the system theme. Its other colors are
+   mixed from these two. */
 
 :root {
   color-scheme: dark; /* The file field in the same theme. */
   --page: #141721;
   --text: #f4f4f7;
-  --muted: #b4bdce;
-  --section: #202432;
-  --section-line: #495268;
-  --status: #c3b4ff;
+  /* The theme's own color, for buttons, and the text color on it. */
+  --accent: #7657ef;
+  --on-accent: #fff;
+  /* Status messages: the theme's color, moved toward the text color. */
+  --status: color-mix(in srgb, var(--accent) 65%, var(--text));
+  --muted: color-mix(in srgb, var(--text) 72%, var(--page));
+  --section: color-mix(in srgb, var(--text) 5%, var(--page));
+  --section-line: color-mix(in srgb, var(--text) 18%, var(--page));
 }
 @media (prefers-color-scheme: light) {
-  :root {
+  :root:not([data-theme]) {
     color-scheme: light;
-    --page: #f4f4f5;
+    --page: #fff;
     --text: #18181b;
-    --muted: #52525b;
-    --section: #fff;
-    --section-line: #e4e4e7;
-    --status: #5b3fd6;
   }
+}
+:root[data-theme=light] {
+  color-scheme: light;
+  --page: #fff;
+  --text: #18181b;
 }
 
 body {
@@ -57,8 +64,8 @@ button {
   border: 0;
   border-radius: 6px;
   padding: 10px 15px;
-  color: #fff;
-  background: #7657ef;
+  color: var(--on-accent);
+  background: var(--accent);
   cursor: pointer;
 }
 label {

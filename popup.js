@@ -7,6 +7,7 @@ const list = document.querySelector('#people');
 const status = document.querySelector('#status');
 const backupStatus = document.querySelector('#backup-status');
 const hideStatus = document.querySelector('#hide-status');
+const diagnosticStatus = document.querySelector('#diagnostic-status');
 
 // Everything the menu shows. It is shown again whenever one of these changes.
 const SHOWN_KEYS = ['people', 'posts', 'linkedinDiagnostic', 'scanStatus', 'autoBackupStatus', 'autoEnabled', 'hideCheckTabs'];
@@ -161,9 +162,9 @@ async function exportDiagnostic(type, filename) {
     const result = await api.tabs.sendMessage(tab.id, { type });
     if (!result) throw new Error('Reload the LinkedIn page and try again.');
     downloadJSON(result, filename);
-    status.textContent = result.error || 'Diagnostic exported.';
+    diagnosticStatus.textContent = result.error || 'Diagnostic exported.';
   } catch (error) {
-    status.textContent = error.message || 'Open and reload LinkedIn, then try again.';
+    diagnosticStatus.textContent = error.message || 'Open and reload LinkedIn, then try again.';
   }
 }
 document.querySelector('#inspect').addEventListener('click', () => exportDiagnostic('INSPECT_INTERACTION', 'linkedin-structure-debug.json'));

@@ -1,31 +1,34 @@
-/* The extension menu (popup.html). It follows the browser's light or dark
-   theme; the colors below are the dark ones. */
+/* The extension menu (popup.html). theme.js gives it the background and text
+   colors of the Feeder theme in use (--page, --text) and sets data-theme;
+   until then, it follows the system theme. Its other colors are mixed from
+   these two. */
 
 :root {
   color-scheme: dark; /* Checkboxes, fields and scroll bars in the same theme. */
   --page: #141721;
   --text: #f4f4f7;
-  --muted: #b4bdce;
-  --field: #252a39;
-  --field-line: #495268;
-  --line: #353b4b;
-  --quiet-button: #393f50;
-  --quiet-button-text: #fff;
-  --status: #c3b4ff;
+  /* The theme's own color, for buttons, and the text color on it. */
+  --accent: #7657ef;
+  --on-accent: #fff;
+  /* Status messages: the theme's color, moved toward the text color. */
+  --status: color-mix(in srgb, var(--accent) 65%, var(--text));
+  --muted: color-mix(in srgb, var(--text) 72%, var(--page));
+  --field: color-mix(in srgb, var(--text) 6%, var(--page));
+  --field-line: color-mix(in srgb, var(--text) 25%, var(--page));
+  --line: color-mix(in srgb, var(--text) 16%, var(--page));
+  --quiet-button: color-mix(in srgb, var(--text) 14%, var(--page));
 }
 @media (prefers-color-scheme: light) {
-  :root {
+  :root:not([data-theme]) {
     color-scheme: light;
     --page: #fff;
     --text: #18181b;
-    --muted: #52525b;
-    --field: #fff;
-    --field-line: #d4d4d8;
-    --line: #e4e4e7;
-    --quiet-button: #ececf0;
-    --quiet-button-text: #18181b;
-    --status: #5b3fd6;
   }
+}
+:root[data-theme=light] {
+  color-scheme: light;
+  --page: #fff;
+  --text: #18181b;
 }
 
 body {
@@ -63,8 +66,8 @@ button {
   border: 0;
   border-radius: 6px;
   padding: 9px 12px;
-  color: #fff;
-  background: #7657ef;
+  color: var(--on-accent);
+  background: var(--accent);
   cursor: pointer;
 }
 form button {
@@ -87,7 +90,7 @@ li {
   overflow-wrap: anywhere;
 }
 li button {
-  color: var(--quiet-button-text);
+  color: var(--text);
   background: var(--quiet-button);
   flex-shrink: 0;
 }
@@ -100,9 +103,10 @@ li button {
   color: var(--status);
 }
 
-/* Backup and check settings. */
+/* Backup and check settings, and troubleshooting. */
 .backup-controls,
-.scan-controls {
+.scan-controls,
+.troubleshooting {
   border-top: 1px solid var(--line);
   padding-top: 10px;
 }
@@ -114,7 +118,20 @@ li button {
 }
 .scan-controls input {
   width: auto;
+  accent-color: var(--accent);
 }
 .scan-controls button {
   width: 100%;
+}
+
+/* Tools for when posts are not saved, closed until needed. */
+.troubleshooting summary {
+  cursor: pointer;
+  color: var(--muted);
+  padding-bottom: 10px;
+}
+.troubleshooting button {
+  color: var(--text);
+  background: var(--quiet-button);
+  margin: 0 0 6px;
 }

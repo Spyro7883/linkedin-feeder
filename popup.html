@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <link rel="stylesheet" href="popup.css">
+  <script src="theme.js"></script>
   <title>My LinkedIn Feed for Feeder</title>
 </head>
 <body>
@@ -20,7 +21,7 @@
 
     <div class="backup-controls">
       <strong>Backup</strong>
-      <p class="hint">Changes are backed up at most hourly in Downloads/linkedin-feeder-backups, one file for each day of the week. Export manually before closing Firefox if you need the latest changes. Keep backups private.</p>
+      <p class="hint">Changes are backed up at most hourly in Downloads/linkedin-feeder-backups, one file for each day of the week. Export manually before closing the browser if you need the latest changes. Keep backups private.</p>
       <button id="export-sources" type="button">Export backup</button>
       <button id="import-sources" type="button">Import backup</button>
       <p id="auto-backup-status" class="hint" role="status"></p>
@@ -33,14 +34,18 @@
       <p id="hide-status" class="hint" role="status"></p>
       <button id="scan" type="button">Check now</button>
       <p id="scan-status" class="hint" role="status"></p>
+      <p class="hint">Checks temporarily open LinkedIn tabs. Firefox can hide them; Chrome collapses them into a "LinkedIn check" group. Posts appear in the LinkedIn panel in Feeder.</p>
     </div>
 
-    <!-- Diagnostics -->
-    <p id="diagnostic" class="hint"></p>
-    <button id="inspect-post" type="button">Export visible post diagnostic</button>
-    <button id="inspect" type="button">Export interaction diagnostic</button>
-    <p class="hint">On a LinkedIn page, these export structure only: no post text, names, or profile links.</p>
-    <p class="hint">Checks temporarily open LinkedIn tabs. Firefox can hide them; Chrome collapses them into a "LinkedIn check" group. Posts appear in the LinkedIn panel in Feeder.</p>
+    <!-- Diagnostics, for when posts are not saved, such as after LinkedIn changes its pages. -->
+    <details class="troubleshooting">
+      <summary>Troubleshooting</summary>
+      <p id="diagnostic" class="hint"></p>
+      <button id="inspect-post" type="button">Export visible post diagnostic</button>
+      <button id="inspect" type="button">Export interaction diagnostic</button>
+      <p id="diagnostic-status" class="hint" role="status"></p>
+      <p class="hint">On a LinkedIn page, these export structure only: no post text, names, or profile links.</p>
+    </details>
   </main>
   <script src="source.js"></script>
   <script src="store-lock.js"></script>
