@@ -8,19 +8,29 @@ An experimental browser extension that saves posts from selected LinkedIn source
 
 ### Firefox
 
+1. Download the `.xpi` file of the [latest release](https://github.com/Spyro7883/linkedin-feeder/releases/latest). It is signed by Mozilla.
+2. In Firefox 140 or later, open `about:addons`, select the gear icon, then **Install Add-on From File**, and choose the downloaded file.
+3. Open the extensions menu and select **My LinkedIn Feed for Feeder**.
+
+The add-on stays installed when Firefox restarts. It does not update automatically: to update, install the `.xpi` of a newer release over it. Sources, saved posts, read state and stars are kept.
+
+### Firefox, from this folder
+
+To try changes to the code, load the folder as a temporary add-on:
+
 1. Open `about:debugging#/runtime/this-firefox`.
 2. Select **Load Temporary Add-on**, then choose `manifest.json` from this folder.
 3. Open the extensions menu and select **My LinkedIn Feed for Feeder**.
 
-Firefox removes temporary add-ons, together with their saved sources and posts, when it closes. After restarting Firefox, load the extension again and import the latest automatic backup; see Backups below. **Reload** in `about:debugging` keeps the saved data. To keep the extension installed, use a signed package; see below.
+Firefox removes temporary add-ons, together with their saved sources and posts, when it closes. After restarting Firefox, load the extension again and import the latest automatic backup; see Backups below. **Reload** in `about:debugging` keeps the saved data.
 
-### Permanent Firefox installation
+Before moving from the temporary add-on to the signed add-on, export the source list and verify the backup file exists. Import that file into the signed add-on: they use different IDs and do not share storage automatically. Do not remove the temporary add-on until you have confirmed the imported list.
+
+### Signing your own Firefox package
 
 Release Firefox requires an add-on signed by Mozilla. To prepare an unlisted package for self-distribution, run `python build_firefox.py` from this folder. It creates a ZIP in the `outputs` folder two levels above this one. Submit the ZIP to the Mozilla Add-ons Developer Hub using the **On your own / unlisted** distribution option, then download and install the signed `.xpi` after Mozilla approves it. The unsigned ZIP is not directly installable as a permanent Firefox add-on. An unlisted submission is not publicly listed, but Mozilla receives the extension source for review.
 
 The build assigns a stable Firefox add-on ID in the package, without changing the temporary add-on's manifest. Keep that ID stable for future signed versions. The ID in `build_firefox.py` (`FIREFOX_ID`) belongs to this project's own signed add-on, and Mozilla accepts each ID from one account only. To sign your own copy, first replace it with a new ID, such as a new UUID in braces, and keep that one for your later versions. Update the version before rebuilding and signing a subsequent release. An unlisted version has no automatic update service configured; future versions must be signed and installed again.
-
-Before moving from the temporary add-on to the signed add-on, export the source list and verify the backup file exists. Import that file into the signed add-on: they use different IDs and do not share storage automatically. Do not remove the temporary add-on until you have confirmed the imported list.
 
 ### Chrome or Edge
 
