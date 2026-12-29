@@ -97,3 +97,7 @@ node tests/store-lock.test.cjs
 node tests/theme.test.cjs
 node tests/concurrent-writes.test.cjs
 ```
+
+## License
+
+MIT. See [LICENSE](LICENSE).
