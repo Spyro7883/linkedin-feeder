@@ -7,9 +7,13 @@ input.addEventListener('change', async () => {
     if (!file) return;
     if (file.size > SourceBackup.MAX_BACKUP_SIZE) throw new Error(`Backup exceeds the ${SourceBackup.MAX_BACKUP_SIZE / 1024 / 1024} MB limit.`);
     const incoming = SourceBackup.parse(await file.text());
-    const current = await chrome.storage.local.get(['people', 'posts', 'readKeys', 'lastScanAt']);
-    const result = SourceBackup.merge(current, incoming);
-    await chrome.storage.local.set({ people: result.people, posts: result.posts, readKeys: result.readKeys, lastScanAt: result.lastScanAt });
+    // A LinkedIn tab may be saving posts now: merge under the lock.
+    const result = await StoreLock.run(chrome.runtime, async () => {
+      const current = await chrome.storage.local.get(['people', 'posts', 'readKeys', 'lastScanAt']);
+      const merged = SourceBackup.merge(current, incoming);
+      await chrome.storage.local.set({ people: merged.people, posts: merged.posts, readKeys: merged.readKeys, lastScanAt: merged.lastScanAt });
+      return merged;
+    });
     importStatus.textContent = `Imported ${result.addedSources} new sources and ${result.addedPosts} posts. Existing posts and their read state were kept.`;
   } catch (error) { importStatus.textContent = error.message || 'Could not import sources.'; }
   finally { input.value = ''; }

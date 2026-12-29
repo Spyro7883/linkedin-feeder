@@ -51,13 +51,66 @@ nav.addEventListener('click', () => {
     // Each time the panel opens, it starts again with the newest posts.
     shownCount = PostView.POSTS_PER_PAGE;
     positionWorkspace();
+    matchFeederTheme();
     render();
   }
 });
 
-// Choosing anything else in Feeder's sidebar closes the panel.
+// Feeder has several themes, light and dark (such as Light, Sand, Dark and
+// Grey). The panel takes the background and text colors of Feeder's page
+// where it opens; feeder.css works out its other colors from them. sf-light
+// picks the accent colors that suit a light background. Without colors from
+// Feeder, the panel keeps its own, in the theme of the system.
+function matchFeederTheme() {
+  const colors = feederColors();
+  // A background in a color format this does not read is not used either.
+  const light = colors ? isLight(colors.background) : null;
+  const page = light === null ? null : colors.background;
+  // Text as light as the background (or as dark) would not be readable.
+  const text = page && isLight(colors.text) !== light ? colors.text : null;
+  for (const [name, value] of [['--sf-page', page], ['--sf-text', text]]) {
+    if (value) workspace.style.setProperty(name, value);
+    else workspace.style.removeProperty(name);
+  }
+  workspace.classList.toggle('sf-light', light ?? !matchMedia('(prefers-color-scheme: dark)').matches);
+}
+
+// The background and text colors of Feeder's page under the middle of the
+// panel: those of the first element with a solid background, from the one
+// there up. The text color of that element, not of a link or title in it,
+// which may have its own. Null if none.
+function feederColors() {
+  const rect = workspace.getBoundingClientRect();
+  const under = document.elementsFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+    .find(el => !workspace.contains(el));
+  for (let el = under; el; el = el.parentElement) {
+    const style = getComputedStyle(el);
+    if (alphaOf(style.backgroundColor) > 0.9) return { background: style.backgroundColor, text: style.color };
+  }
+  return null;
+}
+
+// The parts of an rgb() or rgba() color; null for any other format.
+function rgbParts(color) {
+  const parts = /^rgba?\(/.test(color) ? color.match(/[\d.]+/g).map(Number) : null;
+  return parts && parts.length >= 3 ? { r: parts[0], g: parts[1], b: parts[2], a: parts[3] ?? 1 } : null;
+}
+
+function alphaOf(color) {
+  // A color in another format, such as oklch(), is taken as solid.
+  return rgbParts(color)?.a ?? 1;
+}
+
+// True or false, or null when the format of the color is unknown.
+function isLight(color) {
+  const parts = rgbParts(color);
+  return parts ? 0.2126 * parts.r + 0.7152 * parts.g + 0.0722 * parts.b > 128 : null;
+}
+
+// Choosing anything else in Feeder closes the panel: a feed in the sidebar, or
+// the settings below it, which are outside the sidebar element.
 document.addEventListener('click', event => {
-  if (!workspace.hidden && sidebar?.contains(event.target) && !nav.contains(event.target)) closeWorkspace();
+  if (!workspace.hidden && !workspace.contains(event.target) && !nav.contains(event.target)) closeWorkspace();
 }, true);
 
 // ---- Placing the button in Feeder's sidebar ----
@@ -129,15 +182,18 @@ let renderRevision = 0;
 // How many posts the list shows; "Show older posts" adds more.
 let shownCount = PostView.POSTS_PER_PAGE;
 
-// Mark every saved copy of a post read or unread.
+// Mark every saved copy of a post read or unread. A LinkedIn tab may be
+// moving read state to a post's new link now: change it under the lock.
 async function setRead(item, value) {
-  const { readKeys = {} } = await chrome.storage.local.get('readKeys');
-  const next = { ...readKeys };
-  for (const post of item.members) {
-    if (value) next[PostView.key(post)] = true;
-    else delete next[PostView.key(post)];
-  }
-  await chrome.storage.local.set({ readKeys: next });
+  await StoreLock.run(chrome.runtime, async () => {
+    const { readKeys = {} } = await chrome.storage.local.get('readKeys');
+    const next = { ...readKeys };
+    for (const post of item.members) {
+      if (value) next[PostView.key(post)] = true;
+      else delete next[PostView.key(post)];
+    }
+    await chrome.storage.local.set({ readKeys: next });
+  });
 }
 
 function publicationDate(timestamp) {

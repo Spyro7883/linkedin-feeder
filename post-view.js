@@ -47,10 +47,16 @@
     return short.length >= 20 && (short === long || (short.length >= 60 && long.startsWith(short)));
   }
   // Drop the oldest posts when storage is full, whatever order they were found
-  // in. Without a publication date, use the time the post was saved.
+  // in. Without a publication date, use the time the post was saved. A
+  // reaction or comment is as recent as the later of the post and the time it
+  // was found: a followed person can react today to a post from last year.
   function keepNewest(posts, limit = MAX_SAVED_POSTS) {
     if (posts.length <= limit) return posts;
-    const age = post => root.PostDate.estimate(post) ?? (Date.parse(post.capturedAt) || 0);
+    const age = post => {
+      const found = Date.parse(post.capturedAt) || 0;
+      const published = root.PostDate.estimate(post);
+      return post.interaction ? Math.max(published ?? 0, found) : published ?? found;
+    };
     const kept = new Set(posts.map((post, index) => ({ index, time: age(post) }))
       .sort((a, b) => b.time - a.time || a.index - b.index).slice(0, limit).map(item => item.index));
     return posts.filter((_, index) => kept.has(index));

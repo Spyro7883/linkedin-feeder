@@ -1,10 +1,38 @@
-/* The extension menu (popup.html). */
+/* The extension menu (popup.html). It follows the browser's light or dark
+   theme; the colors below are the dark ones. */
+
+:root {
+  color-scheme: dark; /* Checkboxes, fields and scroll bars in the same theme. */
+  --page: #141721;
+  --text: #f4f4f7;
+  --muted: #b4bdce;
+  --field: #252a39;
+  --field-line: #495268;
+  --line: #353b4b;
+  --quiet-button: #393f50;
+  --quiet-button-text: #fff;
+  --status: #c3b4ff;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --page: #fff;
+    --text: #18181b;
+    --muted: #52525b;
+    --field: #fff;
+    --field-line: #d4d4d8;
+    --line: #e4e4e7;
+    --quiet-button: #ececf0;
+    --quiet-button-text: #18181b;
+    --status: #5b3fd6;
+  }
+}
 
 body {
   margin: 0;
   width: 340px;
-  background: #141721;
-  color: #f4f4f7;
+  background: var(--page);
+  color: var(--text);
   font: 14px system-ui;
 }
 main {
@@ -15,7 +43,7 @@ h1 {
   margin: 0;
 }
 p {
-  color: #b4bdce;
+  color: var(--muted);
   line-height: 1.45;
 }
 label {
@@ -26,9 +54,9 @@ input:not([type=checkbox]):not([type=file]) {
   box-sizing: border-box;
   width: 100%;
   padding: 9px;
-  color: #fff;
-  background: #252a39;
-  border: 1px solid #495268;
+  color: var(--text);
+  background: var(--field);
+  border: 1px solid var(--field-line);
   border-radius: 6px;
 }
 button {
@@ -55,11 +83,12 @@ li {
   justify-content: space-between;
   gap: 8px;
   padding: 8px 0;
-  border-bottom: 1px solid #353b4b;
+  border-bottom: 1px solid var(--line);
   overflow-wrap: anywhere;
 }
 li button {
-  background: #393f50;
+  color: var(--quiet-button-text);
+  background: var(--quiet-button);
   flex-shrink: 0;
 }
 
@@ -68,13 +97,13 @@ li button {
   font-size: 12px;
 }
 #status {
-  color: #c3b4ff;
+  color: var(--status);
 }
 
 /* Backup and check settings. */
 .backup-controls,
 .scan-controls {
-  border-top: 1px solid #353b4b;
+  border-top: 1px solid var(--line);
   padding-top: 10px;
 }
 .scan-controls label {

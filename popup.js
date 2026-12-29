@@ -67,13 +67,18 @@ form.addEventListener('submit', async event => {
     status.textContent = 'Enter a valid LinkedIn profile, group, or company URL.';
     return;
   }
-  const { people = [] } = await api.storage.local.get('people');
-  if (people.some(person => person.url === source.url)) {
+  // A LinkedIn tab may be saving a source's name now: change the list under the lock.
+  const added = await StoreLock.run(api.runtime, async () => {
+    const { people = [] } = await api.storage.local.get('people');
+    if (people.some(person => person.url === source.url)) return false;
+    // The name from the address is a placeholder until the source's page is read.
+    await api.storage.local.set({ people: [...people, { ...source, nameIsPlaceholder: true }] });
+    return true;
+  });
+  if (!added) {
     status.textContent = 'This source is already on the list.';
     return;
   }
-  // The name from the address is a placeholder until the source's page is read.
-  await api.storage.local.set({ people: [...people, { ...source, nameIsPlaceholder: true }] });
   form.reset();
   status.textContent = 'Added. The name will update when the page is checked.';
   await render();
@@ -81,8 +86,10 @@ form.addEventListener('submit', async event => {
 
 // Removing a source hides its posts but keeps their saved copies.
 async function removeSource(url) {
-  const people = (await api.storage.local.get('people')).people || [];
-  await api.storage.local.set({ people: people.filter(person => person.url !== url) });
+  await StoreLock.run(api.runtime, async () => {
+    const people = (await api.storage.local.get('people')).people || [];
+    await api.storage.local.set({ people: people.filter(person => person.url !== url) });
+  });
   await render();
 }
 

@@ -8,6 +8,7 @@ const path = require('node:path');
 // like Chrome.
 function fixture(people, { chrome = false } = {}) {
   const data = { people };
+  const session = {}; // Session storage: emptied when the browser restarts.
   const listeners = {};
   const tabs = new Map();
   const closed = [];
@@ -23,6 +24,9 @@ function fixture(people, { chrome = false } = {}) {
     storage: { local: {
       async get(keys) { const result = {}; for (const key of (Array.isArray(keys) ? keys : [keys])) result[key] = data[key]; return result; },
       async set(value) { Object.assign(data, structuredClone(value)); }
+    }, session: {
+      async get(keys) { const result = {}; for (const key of (Array.isArray(keys) ? keys : [keys])) if (key in session) result[key] = session[key]; return result; },
+      async set(value) { Object.assign(session, structuredClone(value)); }
     } },
     alarms: { async clear() {}, async create(name, options) { alarms.push({ name, ...options }); }, async get() { return null; }, onAlarm: event('alarm') },
     tabs: {
@@ -51,8 +55,12 @@ function fixture(people, { chrome = false } = {}) {
     api.tabGroups = { async update(groupId, properties) { Object.assign(groups.get(groupId), properties); } };
   }
   const code = fs.readFileSync(path.join(__dirname, '..', 'background.js'), 'utf8');
-  vm.runInNewContext(code, { browser: api, console, Date, setTimeout: fn => setImmediate(fn), SourceUtils: require('../source.js') });
-  return { data, tabs, closed, shown, messages, alarms, listeners, groups, failGrouping() { groupingFails = true; }, enableHiding() { canHide = true; data.hideCheckTabs = true; }, async send(message, sender = {}) {
+  vm.runInNewContext(code, { browser: api, console, Date, setTimeout: fn => setImmediate(fn), SourceUtils: require('../source.js'), StoreLock: require('../store-lock.js') });
+  return { data, tabs, closed, shown, messages, alarms, listeners, groups, failGrouping() { groupingFails = true; }, enableHiding() { canHide = true; data.hideCheckTabs = true; },
+  // The browser closes and starts again. Tabs keep their IDs here, so a tab
+  // from before can stand for another tab that now has the same ID.
+  forgetSession() { for (const key of Object.keys(session)) delete session[key]; },
+  async send(message, sender = {}) {
     return new Promise(resolve => {
       const asyncResponse = listeners.message(message, sender, resolve);
       if (asyncResponse !== true) resolve();
@@ -242,4 +250,52 @@ test('in Chrome, a tab that cannot be grouped is still checked', async () => {
   await f.send({ type: 'SCAN_PAGE_READY' }, { tab: { id: 1 } }); await f.flush(); await f.complete(1);
   assert.deepEqual(f.closed, [1]);
   assert.equal(f.data.scanJob.checked, 1);
+});
+
+test('hands out the lock that keeps the saved lists consistent, one holder at a time', async () => {
+  const f = fixture([]);
+  const first = await f.send({ type: 'STORE_LOCK' });
+  assert.ok(first?.id);
+  let second = null;
+  const waiting = f.send({ type: 'STORE_LOCK' }).then(lease => { second = lease; });
+  await f.flush();
+  assert.equal(second, null, 'the second holder waits');
+  await f.send({ type: 'STORE_UNLOCK', id: first.id });
+  await waiting;
+  assert.ok(second?.id);
+  await f.send({ type: 'STORE_UNLOCK', id: second.id });
+});
+
+test('a check interrupted by a browser restart goes on with the pages left', async () => {
+  const groups = [1, 2, 3].map(n => ({ name: `G${n}`, url: `https://www.linkedin.com/groups/${n}/` }));
+  const f = fixture(groups);
+  await f.send({ type: 'SCAN_NOW' });
+  await f.send({ type: 'SCAN_PAGE_READY' }, { tab: { id: 1 } }); await f.flush(); await f.complete(1);
+  assert.equal(f.tabs.get(2).url, 'https://www.linkedin.com/groups/2/');
+  // The browser closes while the second group is checked, then starts again.
+  f.forgetSession();
+  f.listeners.startup(); await f.flush();
+  f.listeners.alarm({ name: 'linkedin-periodic' }); await f.flush();
+  assert.equal(f.tabs.get(3)?.url, 'https://www.linkedin.com/groups/3/', 'the next group is checked');
+  assert.deepEqual(f.closed, [1], 'the tab from before the restart is left alone');
+  await f.send({ type: 'SCAN_PAGE_READY' }, { tab: { id: 3 } }); await f.flush(); await f.complete(3);
+  assert.equal(f.data.scanJob.running, false);
+  assert.equal(f.data.scanJob.checked, 3);
+  assert.equal(f.data.scanJob.failed, 1, 'the interrupted page is unconfirmed');
+});
+
+test('after a restart, never closes the tab that now has the old check tab\'s ID', async () => {
+  const groups = [1, 2].map(n => ({ name: `G${n}`, url: `https://www.linkedin.com/groups/${n}/` }));
+  const f = fixture(groups, { chrome: true });
+  await f.send({ type: 'SCAN_NOW' });
+  // Chrome restarts, keeps the check's timeout alarm, and gives the old check
+  // tab's ID to one of the user's tabs. The alarm runs before the restart is handled.
+  f.forgetSession();
+  f.tabs.get(1).url = 'https://example.com/';
+  f.listeners.alarm({ name: 'linkedin-scan-timeout' }); await f.flush();
+  assert.deepEqual(f.closed, []);
+  assert.equal(f.tabs.has(1), true);
+  f.listeners.startup(); await f.flush();
+  assert.deepEqual(f.closed, []);
+  assert.equal(f.tabs.get(2)?.url, 'https://www.linkedin.com/groups/2/', 'the check goes on');
 });

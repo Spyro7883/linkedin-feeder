@@ -77,3 +77,17 @@ test('uses the saved time when a post has no publication date', () => {
   const old = local('2024-01-01T00:00:00.000Z'), recent = local('2026-01-01T00:00:00.000Z'), dated = makePost(1);
   assert.deepEqual(keepNewest([old, dated, recent], 2), [dated, recent]);
 });
+
+test('a full list keeps a new reaction to an older post, ranked by when it was found', () => {
+  const author = 'https://www.linkedin.com/in/example/';
+  const urlAt = time => `https://www.linkedin.com/feed/update/urn:li:activity:${BigInt(time) << 22n}/`;
+  const lastWeek = Date.now() - 7 * 24 * 3600000;
+  const recent = Array.from({ length: MAX_SAVED_POSTS }, (_, i) => ({ authorUrl: author, url: urlAt(lastWeek + i * 60000), text: `Post ${i}`, capturedAt: new Date(lastWeek + i * 60000).toISOString() }));
+  const oldPost = { authorUrl: author, url: urlAt(Date.UTC(2025, 5, 1)), text: 'A post from last year', capturedAt: new Date().toISOString() };
+  const reaction = { ...oldPost, interaction: 'reacted' };
+  const kept = keepNewest([...recent, reaction, oldPost]);
+  assert.equal(kept.length, MAX_SAVED_POSTS);
+  assert.equal(kept.includes(reaction), true, 'the reaction was found today');
+  assert.equal(kept.includes(oldPost), false, 'an old post found today without an interaction is still too old');
+  assert.equal(kept.includes(recent[0]), false, 'the oldest recent post makes room');
+});

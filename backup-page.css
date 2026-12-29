@@ -1,9 +1,31 @@
-/* The backup page (backup-page.html). */
+/* The backup page (backup-page.html). It follows the browser's light or dark
+   theme; the colors below are the dark ones. */
+
+:root {
+  color-scheme: dark; /* The file field in the same theme. */
+  --page: #141721;
+  --text: #f4f4f7;
+  --muted: #b4bdce;
+  --section: #202432;
+  --section-line: #495268;
+  --status: #c3b4ff;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --page: #f4f4f5;
+    --text: #18181b;
+    --muted: #52525b;
+    --section: #fff;
+    --section-line: #e4e4e7;
+    --status: #5b3fd6;
+  }
+}
 
 body {
   margin: 0;
-  background: #141721;
-  color: #f4f4f7;
+  background: var(--page);
+  color: var(--text);
   font: 16px/1.5 system-ui;
 }
 main {
@@ -18,14 +40,14 @@ h2 {
   font-size: 19px;
 }
 p {
-  color: #b4bdce;
+  color: var(--muted);
 }
 section {
   margin-top: 24px;
   padding: 20px;
-  border: 1px solid #495268;
+  border: 1px solid var(--section-line);
   border-radius: 12px;
-  background: #202432;
+  background: var(--section);
 }
 button,
 input {
@@ -48,5 +70,5 @@ input {
 }
 #import-status,
 #export-status {
-  color: #c3b4ff;
+  color: var(--status);
 }

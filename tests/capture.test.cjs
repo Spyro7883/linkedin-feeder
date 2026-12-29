@@ -8,6 +8,7 @@ const LinkedInPage = require('../linkedin-page.js');
 const PostDate = require('../post-date.js');
 const Interactions = require('../interactions.js');
 const PostView = require('../post-view.js');
+const StoreLock = require('../store-lock.js');
 
 test('captures a group post even if the same post is saved under a person', async () => {
   const group = 'https://www.linkedin.com/groups/123/';
@@ -31,7 +32,7 @@ test('captures a group post even if the same post is saved under a person', asyn
     runtime: { onMessage: { addListener() {} }, async sendMessage(message) { if (message.type === 'SCAN_PAGE_READY') ready = true; } }
   };
   const context = {
-    chrome, PostView, PostDate, SourceUtils, LinkedInPage, Interactions, URL, Date,
+    chrome, PostView, PostDate, SourceUtils, LinkedInPage, StoreLock, Interactions, URL, Date,
     location: { href: group, pathname: '/groups/123/' },
     document: { title: 'Example Group | LinkedIn', documentElement: {}, querySelectorAll: () => [card] },
     MutationObserver: class { observe() {} }, setTimeout() { return 1; }, clearTimeout() {}
@@ -58,7 +59,7 @@ async function sourceAfterVisit(source, title) {
     runtime: { onMessage: { addListener() {} }, async sendMessage() {} }
   };
   const context = {
-    chrome, PostView, PostDate, SourceUtils, LinkedInPage, Interactions, URL, Date,
+    chrome, PostView, PostDate, SourceUtils, LinkedInPage, StoreLock, Interactions, URL, Date,
     location: { href: source.url, pathname: new URL(source.url).pathname },
     document: { title, documentElement: {}, querySelectorAll: () => [] },
     MutationObserver: class { observe() {} }, setTimeout() { return 1; }, clearTimeout() {}
@@ -86,7 +87,7 @@ test('finds a post ID in an explicit commentary component when no direct link is
   const component = { getAttribute: () => 'translatable-commentary-FeTranslationUrn(userGeneratedContentId=7258046469734400000)' };
   const card = { getAttribute: () => null, querySelectorAll: () => [], querySelector: () => component };
   const context = {
-    PostView, PostDate, SourceUtils, LinkedInPage, Interactions, URL, Date, card,
+    PostView, PostDate, SourceUtils, LinkedInPage, StoreLock, Interactions, URL, Date, card,
     chrome: { runtime: { onMessage: { addListener() {} } } }, location: { href: 'https://www.linkedin.com/feed/', pathname: '/feed/' },
     document: { documentElement: {} }, MutationObserver: class { observe() {} }, setTimeout() { return 1; }, clearTimeout() {}
   };
@@ -100,7 +101,7 @@ test('finds a share ID and an approximate relative date in metadata', () => {
   const header = { innerText: '7h · Edited', contains: () => false, compareDocumentPosition: () => 4 };
   const component = { getAttribute: () => 'translatable-commentary-FeTranslationUrn(contentUrnShareUrn=ContentUrnShareUrn(shareUrn=ShareUrn(shareId=7258046469734400000)))' };
   const card = { getAttribute: () => null, querySelectorAll: selector => selector === 'p' ? [header] : [], querySelector: () => component };
-  const context = { PostView, PostDate, SourceUtils, LinkedInPage, Interactions, URL, Date, card, body, chrome: { runtime: { onMessage: { addListener() {} } } }, location: { href: 'https://www.linkedin.com/feed/', pathname: '/feed/' }, document: { documentElement: {} }, MutationObserver: class { observe() {} }, setTimeout() { return 1; }, clearTimeout() {} };
+  const context = { PostView, PostDate, SourceUtils, LinkedInPage, StoreLock, Interactions, URL, Date, card, body, chrome: { runtime: { onMessage: { addListener() {} } } }, location: { href: 'https://www.linkedin.com/feed/', pathname: '/feed/' }, document: { documentElement: {} }, MutationObserver: class { observe() {} }, setTimeout() { return 1; }, clearTimeout() {} };
   vm.createContext(context);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'linkedin.js'), 'utf8'), context);
   assert.equal(vm.runInContext('postURL(card)', context), 'https://www.linkedin.com/feed/update/urn:li:share:7258046469734400000/');
@@ -112,7 +113,7 @@ test('starts a background feed scan even if initial cards have no post URL', asy
   const body = { innerText: 'A visible post' };
   const card = { querySelector: selector => selector.includes('expandable-text-box') ? body : null, getAttribute: () => null, querySelectorAll: () => [] };
   const context = {
-    PostView, PostDate, SourceUtils, LinkedInPage, Interactions, URL, Date,
+    PostView, PostDate, SourceUtils, LinkedInPage, StoreLock, Interactions, URL, Date,
     chrome: { storage: { local: { async get() { return { people: [], posts: [] }; }, async set() {} } }, runtime: { onMessage: { addListener() {} }, async sendMessage(message) { messages.push(message.type); } } },
     location: { href: 'https://www.linkedin.com/feed/', pathname: '/feed/' },
     document: { documentElement: {}, querySelectorAll: () => [card] }, MutationObserver: class { observe() {} }, setTimeout() { return 1; }, clearTimeout() {}
@@ -129,7 +130,7 @@ test('saves a recognized reaction without inventing a post link', async () => {
   const body = { innerText: 'A sufficiently long example of a post without an identifier.' };
   const card = { querySelector: selector => selector.includes('expandable-text-box') ? body : null, getAttribute: () => null, querySelectorAll: () => [] };
   const context = {
-    PostView, PostDate, SourceUtils, LinkedInPage, Interactions: { detect: () => ({ person, type: 'reacted' }) }, URL, Date,
+    PostView, PostDate, SourceUtils, LinkedInPage, StoreLock, Interactions: { detect: () => ({ person, type: 'reacted' }) }, URL, Date,
     chrome: { storage: { local: { async get() { return data; }, async set(value) { Object.assign(data, value); } } }, runtime: { onMessage: { addListener() {} }, async sendMessage() {} } },
     location: { href: 'https://www.linkedin.com/feed/', pathname: '/feed/' },
     document: { documentElement: {}, querySelectorAll: () => [card] }, MutationObserver: class { observe() {} }, setTimeout() { return 1; }, clearTimeout() {}
@@ -160,7 +161,7 @@ test('saves a followed author post even when the feed card has no post ID', asyn
     querySelectorAll: () => []
   };
   const context = {
-    PostView, PostDate, SourceUtils, LinkedInPage, Interactions: { detect: () => null }, URL, Date,
+    PostView, PostDate, SourceUtils, LinkedInPage, StoreLock, Interactions: { detect: () => null }, URL, Date,
     chrome: { storage: { local: { async get() { return data; }, async set(value) { Object.assign(data, value); } } }, runtime: { onMessage: { addListener() {} }, async sendMessage() {} } },
     location: { href: 'https://www.linkedin.com/feed/', pathname: '/feed/' },
     document: { documentElement: {}, querySelectorAll: () => [card] }, MutationObserver: class { observe() {} }, setTimeout() { return 1; }, clearTimeout() {}
@@ -180,7 +181,7 @@ test('enriches a previously linkless reaction and keeps its read state', async (
   const header = { innerText: '7h · Edited', contains: () => false, compareDocumentPosition: () => 4 };
   let link = '';
   const card = { querySelector: selector => selector.includes('expandable-text-box') ? body : null, getAttribute: () => null, querySelectorAll: selector => selector === 'p' ? [header] : selector === 'a[href]' && link ? [{ href: link }] : [] };
-  const context = { PostView, PostDate, SourceUtils, LinkedInPage, Interactions: { detect: () => ({ person, type: 'reacted' }) }, URL, Date, chrome: { storage: { local: { async get() { return data; }, async set(value) { Object.assign(data, value); } } }, runtime: { onMessage: { addListener() {} }, async sendMessage() {} } }, location: { href: 'https://www.linkedin.com/feed/', pathname: '/feed/' }, document: { documentElement: {}, querySelectorAll: () => [card] }, MutationObserver: class { observe() {} }, setTimeout() { return 1; }, clearTimeout() {} };
+  const context = { PostView, PostDate, SourceUtils, LinkedInPage, StoreLock, Interactions: { detect: () => ({ person, type: 'reacted' }) }, URL, Date, chrome: { storage: { local: { async get() { return data; }, async set(value) { Object.assign(data, value); } } }, runtime: { onMessage: { addListener() {} }, async sendMessage() {} } }, location: { href: 'https://www.linkedin.com/feed/', pathname: '/feed/' }, document: { documentElement: {}, querySelectorAll: () => [card] }, MutationObserver: class { observe() {} }, setTimeout() { return 1; }, clearTimeout() {} };
   vm.createContext(context); vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'linkedin.js'), 'utf8'), context);
   await vm.runInContext('capture()', context);
   const oldKey = JSON.stringify([person.url, data.posts[0].url, 'reacted']);
@@ -201,7 +202,7 @@ test('fills in the date of an already saved reaction when the same card reappear
   let showDate = false;
   const header = { innerText: '7h· Edited', contains: () => false, compareDocumentPosition: () => 4 };
   const card = { querySelector: selector => selector.includes('expandable-text-box') ? body : null, getAttribute: () => null, querySelectorAll: selector => selector === 'p' && showDate ? [header] : [] };
-  const context = { PostView, PostDate, SourceUtils, LinkedInPage, Interactions: { detect: () => ({ person, type: 'reacted' }) }, URL, Date, chrome: { storage: { local: { async get() { return data; }, async set(value) { Object.assign(data, value); } } }, runtime: { onMessage: { addListener() {} }, async sendMessage() {} } }, location: { href: 'https://www.linkedin.com/feed/', pathname: '/feed/' }, document: { documentElement: {}, querySelectorAll: () => [card] }, MutationObserver: class { observe() {} }, setTimeout() { return 1; }, clearTimeout() {} };
+  const context = { PostView, PostDate, SourceUtils, LinkedInPage, StoreLock, Interactions: { detect: () => ({ person, type: 'reacted' }) }, URL, Date, chrome: { storage: { local: { async get() { return data; }, async set(value) { Object.assign(data, value); } } }, runtime: { onMessage: { addListener() {} }, async sendMessage() {} } }, location: { href: 'https://www.linkedin.com/feed/', pathname: '/feed/' }, document: { documentElement: {}, querySelectorAll: () => [card] }, MutationObserver: class { observe() {} }, setTimeout() { return 1; }, clearTimeout() {} };
   vm.createContext(context); vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'linkedin.js'), 'utf8'), context);
   await vm.runInContext('capture()', context);
   const key = JSON.stringify([person.url, data.posts[0].url, 'reacted']);
@@ -219,7 +220,7 @@ test('scans several screens only in a background home-feed tab', async () => {
   let scrolls = 0;
   const messages = [];
   const context = {
-    PostView, PostDate, SourceUtils, LinkedInPage, Interactions, URL, Date,
+    PostView, PostDate, SourceUtils, LinkedInPage, StoreLock, Interactions, URL, Date,
     chrome: { runtime: { onMessage: { addListener() {} }, async sendMessage(message) { messages.push(message.type); } } },
     location: { href: 'https://www.linkedin.com/feed/', pathname: '/feed/' },
     document: { documentElement: {}, visibilityState: 'hidden', scrollingElement: null, querySelector: () => null, querySelectorAll: () => [] },
@@ -248,7 +249,7 @@ test('scans several screens only in a background home-feed tab', async () => {
 test('does not scroll the checking tab if the user activates it', async () => {
   let scrolls = 0;
   const context = {
-    PostView, PostDate, SourceUtils, LinkedInPage, Interactions, URL, Date,
+    PostView, PostDate, SourceUtils, LinkedInPage, StoreLock, Interactions, URL, Date,
     chrome: { runtime: { onMessage: { addListener() {} }, async sendMessage() {} } },
     location: { href: 'https://www.linkedin.com/feed/', pathname: '/feed/' },
     document: { documentElement: {}, visibilityState: 'visible' },
@@ -265,7 +266,7 @@ test('does not scroll the checking tab if the user activates it', async () => {
 function capturePage(data, cards, scripts = [], tab = 'all') {
   const person = data.people[0];
   const context = {
-    PostView, PostDate, SourceUtils, LinkedInPage, Interactions: { detect: () => null }, URL, Date,
+    PostView, PostDate, SourceUtils, LinkedInPage, StoreLock, Interactions: { detect: () => null }, URL, Date,
     chrome: { storage: { local: { async get() { return structuredClone(data); }, async set(value) { Object.assign(data, structuredClone(value)); } } }, runtime: { onMessage: { addListener() {} }, async sendMessage() {} } },
     location: { href: `${person.url}recent-activity/${tab}/`, pathname: `/in/example/recent-activity/${tab}/` },
     document: { title: '', documentElement: {}, querySelectorAll: query => query.startsWith('script') ? scripts.map(textContent => ({ textContent })) : cards.map(({ text, href, key, component, nested }) => ({
@@ -368,7 +369,7 @@ test('page data diagnostic reports where an ID is without exporting it', () => {
     attributes: [{ name: 'data-example', value: rootURN }], getAttribute: name => name === 'componentkey' ? `update-card-focus${cardKey('a')}FeedType_MAIN` : null,
     querySelectorAll: () => [], wrappedJSObject: { __reactFiber$test: component }
   };
-  const context = { PostView, PostDate, SourceUtils, LinkedInPage, Interactions, URL, Date, card, location: { href: 'https://www.linkedin.com/feed/', pathname: '/feed/' }, chrome: { runtime: { onMessage: { addListener() {} } } }, document: { documentElement: {}, querySelectorAll: () => [] }, MutationObserver: class { observe() {} }, setTimeout() { return 1; } };
+  const context = { PostView, PostDate, SourceUtils, LinkedInPage, StoreLock, Interactions, URL, Date, card, location: { href: 'https://www.linkedin.com/feed/', pathname: '/feed/' }, chrome: { runtime: { onMessage: { addListener() {} } } }, document: { documentElement: {}, querySelectorAll: () => [] }, MutationObserver: class { observe() {} }, setTimeout() { return 1; } };
   vm.createContext(context);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'linkedin.js'), 'utf8'), context);
   const exported = vm.runInContext('JSON.stringify(pageDataDetails(card))', context);

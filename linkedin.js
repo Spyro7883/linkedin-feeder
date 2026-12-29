@@ -164,21 +164,29 @@ function localPostURL(text) {
 // Capture runs again whenever LinkedIn changes the page, but never twice at
 // once: a change during a run starts one more run after it.
 let captureTimer = null;
-let captureRunning = false;
+let currentCapture = null; // The run in progress, if any.
 let captureQueued = false;
 
-async function capture() {
-  if (captureRunning) { captureQueued = true; return; }
-  captureRunning = true;
-  try {
-    await captureCards();
-  } catch (error) {
-    const message = String(error.message || error).slice(0, 200);
-    await chrome.storage.local.set({ linkedinDiagnostic: { at: Date.now(), error: message } }).catch(() => {});
-  } finally {
-    captureRunning = false;
+// Returns once the run in progress, or the one started now, is saved.
+function capture() {
+  if (currentCapture) { captureQueued = true; return currentCapture; }
+  currentCapture = captureCards().catch(saveCaptureError).finally(() => {
+    currentCapture = null;
     if (captureQueued) { captureQueued = false; schedule(); }
-  }
+  });
+  return currentCapture;
+}
+
+async function saveCaptureError(error) {
+  const message = String(error.message || error).slice(0, 200);
+  await chrome.storage.local.set({ linkedinDiagnostic: { at: Date.now(), error: message } }).catch(() => {});
+}
+
+// Before a check closes this tab: let the run in progress finish, as it may
+// have read the page before the last scroll, then read the page once more.
+async function captureLast() {
+  while (currentCapture) await currentCapture;
+  await capture();
 }
 
 // Do not reset the timer on every mutation: LinkedIn changes continuously.
@@ -190,24 +198,46 @@ function schedule() {
 // Save the posts of followed sources from the cards on this page.
 async function captureCards() {
   const { people = [], posts = [] } = await chrome.storage.local.get(['people', 'posts']);
-  const changes = startChanges(posts);
   readPagePostIds();
   const cards = document.querySelectorAll(LinkedInPage.CARD_SELECTOR);
   const page = await describePage(people);
+  const found = []; // The cards' posts, with the visible link of each card.
   let pageReady = false;
   for (const card of cards) {
-    const found = readCard(card, people, page);
-    if (!found) continue;
+    const result = readCard(card, people, page);
+    if (!result) continue;
     // Start the background home-feed scan even if the first batch of cards
     // has no usable post IDs. Later cards may contain recognizable posts.
-    if (page.isHomeFeed && found.text) pageReady = true;
-    if (!found.post) continue;
-    if (page.source && found.text) pageReady = true;
-    savePost(changes, found.post, found.visibleURL);
+    if (page.isHomeFeed && result.text) pageReady = true;
+    if (!result.post) continue;
+    if (page.source && result.text) pageReady = true;
+    found.push(result);
   }
-  await saveChanges(changes, posts, cards.length, Boolean(page.source));
+  let merged = mergeFound(posts, found);
+  if (merged.posts || merged.changes.movedReadKeys.length) {
+    // Reading the page took time: another tab or an import may have saved
+    // posts since. Merge again with the posts saved now, under the lock.
+    await StoreLock.run(chrome.runtime, async () => {
+      const saved = (await chrome.storage.local.get('posts')).posts || [];
+      merged = mergeFound(saved, found);
+      await saveChanges(merged, cards.length, Boolean(page.source));
+    });
+  } else {
+    await saveChanges(merged, cards.length, Boolean(page.source));
+  }
   // Tell a background check that this page has shown its posts.
   if (pageReady) chrome.runtime.sendMessage({ type: 'SCAN_PAGE_READY' }).catch(() => {});
+}
+
+// The saved posts with the posts found on this page added or improved. posts
+// is null when they are unchanged, including when every post found is too
+// old to be kept.
+function mergeFound(saved, found) {
+  const changes = startChanges(saved);
+  for (const { post, visibleURL } of found) savePost(changes, post, visibleURL);
+  const kept = PostView.keepNewest([...changes.added, ...changes.saved]);
+  const changed = kept.length !== saved.length || kept.some((post, index) => post !== saved[index]);
+  return { changes, posts: changed ? kept : null };
 }
 
 // The followed source whose posts this page lists, if any, and the
@@ -233,12 +263,14 @@ function needsPageName(source) {
 async function savePageName(source) {
   const name = pageName();
   if (!name) return source;
-  const people = (await chrome.storage.local.get('people')).people || [];
-  const current = people.find(person => person.url === source.url);
-  if (!current || !needsPageName(current)) return source;
-  const renamed = people.map(person => person.url === current.url ? { ...person, name, nameIsPlaceholder: false } : person);
-  await chrome.storage.local.set({ people: renamed });
-  return { ...source, name, nameIsPlaceholder: false };
+  return StoreLock.run(chrome.runtime, async () => {
+    const people = (await chrome.storage.local.get('people')).people || [];
+    const current = people.find(person => person.url === source.url);
+    if (!current || !needsPageName(current)) return source;
+    const renamed = people.map(person => person.url === current.url ? { ...person, name, nameIsPlaceholder: false } : person);
+    await chrome.storage.local.set({ people: renamed });
+    return { ...source, name, nameIsPlaceholder: false };
+  });
 }
 
 // What one card shows: null for a card inside another card; otherwise its text
@@ -350,15 +382,13 @@ function newRecord({ publishedAtApprox, ...post }) {
 }
 
 // Write all changes in one storage update, with a summary for the popup.
-async function saveChanges(changes, posts, cardCount, onActivityPage) {
+async function saveChanges({ changes, posts }, cardCount, onActivityPage) {
   const update = {
     linkedinDiagnostic: {
       at: Date.now(), cards: cardCount, identified: changes.identified, added: changes.added.length, onActivityPage
     }
   };
-  // Skip unchanged lists, including when a found post is too old to be kept.
-  const kept = PostView.keepNewest([...changes.added, ...changes.saved]);
-  if (kept.length !== posts.length || kept.some((post, index) => post !== posts[index])) update.posts = kept;
+  if (posts) update.posts = posts;
   if (changes.movedReadKeys.length) update.readKeys = await moveReadState(changes.movedReadKeys);
   await chrome.storage.local.set(update);
 }
@@ -395,7 +425,8 @@ async function scanPage(screens) {
       else window.scrollBy(0, Math.max(400, window.innerHeight * 0.8));
       await new Promise(resolve => setTimeout(resolve, 2000));
     }
-    await capture();
+    // The background closes the tab when told: save everything first.
+    await captureLast();
     await chrome.runtime.sendMessage({ type: 'SCAN_SCROLL_COMPLETE' });
   } finally { scrollScanRunning = false; }
 }

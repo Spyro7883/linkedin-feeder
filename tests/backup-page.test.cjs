@@ -4,6 +4,7 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
 const SourceBackup = require('../backup.js');
+const StoreLock = require('../store-lock.js');
 
 test('importing a backup in a persistent extension page restores sources', async () => {
   const data = { people: [] };
@@ -18,7 +19,7 @@ test('importing a backup in a persistent extension page restores sources', async
   const context = {
     document: { querySelector: id => elements[id] },
     chrome: { storage: { local: { async get() { return data; }, async set(value) { Object.assign(data, value); } } } },
-    SourceBackup, location: { hash: '#import' }
+    SourceBackup, StoreLock, location: { hash: '#import' }
   };
   vm.createContext(context);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'backup-page.js'), 'utf8'), context);
@@ -39,7 +40,7 @@ test('importing a full backup restores posts and read state together', async () 
   const key = JSON.stringify([post.authorUrl, post.url]);
   const text = JSON.stringify(SourceBackup.create({ people: [source], posts: [post], readKeys: { [key]: true } }));
   elements['#backup-file'].files = [{ size: text.length, async text() { return text; } }];
-  const context = { document: { querySelector: id => elements[id] }, chrome: { storage: { local: { async get() { return data; }, async set(value) { Object.assign(data, value); } } } }, SourceBackup, location: { hash: '#import' } };
+  const context = { document: { querySelector: id => elements[id] }, chrome: { storage: { local: { async get() { return data; }, async set(value) { Object.assign(data, value); } } } }, SourceBackup, StoreLock, location: { hash: '#import' } };
   vm.createContext(context);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'backup-page.js'), 'utf8'), context);
   await elements['#backup-file'].events.change();
@@ -82,7 +83,7 @@ test('exporting saves the full backup as one JSON file', async () => {
   const context = {
     document: { querySelector: id => elements[id] },
     chrome: { storage: { local: { async get() { return data; } } } },
-    SourceBackup, location: { hash: '#export' },
+    SourceBackup, StoreLock, location: { hash: '#export' },
     downloadJSON: (content, filename) => downloads.push({ content, filename })
   };
   vm.createContext(context);

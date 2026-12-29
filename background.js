@@ -42,6 +42,10 @@ const CHECK_GROUP_TITLE = 'LinkedIn check';
 let starting = false; // startScan() is running.
 let finishing = false; // finishPending() is running.
 
+// The lock for the saved lists that several parts of the extension change
+// (store-lock.js). An import also writes the time of the last check.
+const storeLock = StoreLock.createServer();
+
 async function saveJob(job, extra = {}) {
   await api.storage.local.set({ ...extra, scanJob: { ...job, activeAt: Date.now() } });
 }
@@ -108,7 +112,7 @@ async function startScan() {
       await setStatus('Add at least one source to check.');
       return { ok: false, message: 'Add at least one source.' };
     }
-    await saveJob({ running: true, queue: pagesToCheck(people), pending: null, checked: 0, failed: 0 }, { lastScanAt: Date.now() });
+    await storeLock.run(() => saveJob({ running: true, queue: pagesToCheck(people), pending: null, checked: 0, failed: 0 }, { lastScanAt: Date.now() }));
     await openNext();
     return { ok: true };
   } finally {
@@ -152,6 +156,7 @@ async function openNext() {
     const url = page.kind === 'home' ? page.url : SourceUtils.scanURL(page.url, page.tab);
     if (!url) throw new Error('Unsupported source URL');
     const tab = await api.tabs.create({ url, active: false });
+    await markCheckTab(tab.id);
     const { hidden, grouped, hideFailed } = await hideIfWanted(tab.id);
     const pending = { tabId: tab.id, name: page.name, url, hidden, grouped, kind: page.kind || 'source', startedAt: Date.now() };
     await saveJob({ ...job, queue: rest, pending }, { scanTabSelected: null });
@@ -236,6 +241,7 @@ async function finishPending(tabId, success) {
 // that, a changed address is only a LinkedIn redirect, such as a sign-in page.
 // A kept tab becomes an ordinary tab again: shown, and out of the group.
 async function closeCheckTab({ tabId, hidden: wasHidden, grouped }) {
+  if (!(await openedThisSession(tabId))) return;
   const { scanTabSelected } = await api.storage.local.get('scanTabSelected');
   try {
     const tab = await api.tabs.get(tabId);
@@ -254,7 +260,14 @@ async function closeCheckTab({ tabId, hidden: wasHidden, grouped }) {
 // ---- Events ----
 
 api.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  // From the popup. Returning true lets sendResponse answer later.
+  // From any part of the extension about to change a saved list. Returning
+  // true lets sendResponse answer later, once the lock is free.
+  const lockAnswer = storeLock.handle(message);
+  if (lockAnswer) {
+    lockAnswer.then(sendResponse);
+    return true;
+  }
+  // From the popup.
   if (message?.type === 'SCAN_NOW') {
     startScan().then(sendResponse, error => sendResponse({ ok: false, message: errorText(error) }));
     return true;
@@ -288,12 +301,34 @@ api.alarms.onAlarm.addListener(alarm => {
   }
 });
 
-// After an update or a browser restart, a check that was running cannot go on.
-// Forget it, but leave any tab it opened alone rather than close the wrong tab.
-async function resetScanJob() {
-  await api.storage.local.set({ scanJob: { running: false, queue: [], pending: null, checked: 0, failed: 0 } });
+// Tab IDs are reused after the browser restarts, and Chrome keeps alarms, so
+// an alarm of the last session can name a tab that is now the user's. Session
+// storage is emptied on a restart or an update: it holds the check tab opened
+// in this session. Without session storage, every check tab counts as current.
+async function markCheckTab(tabId) {
+  if (api.storage.session) await api.storage.session.set({ checkTabId: tabId });
+}
+
+async function openedThisSession(tabId) {
+  if (!api.storage.session) return true;
+  const { checkTabId } = await api.storage.session.get('checkTabId');
+  return checkTabId === tabId;
+}
+
+// After an update or a browser restart, go on with the pages left at the next
+// due check, as after an interruption. The page open before counts as
+// unconfirmed; its tab is left alone, as it may now be another tab.
+async function resumeAfterRestart() {
+  const { scanJob: job } = await api.storage.local.get('scanJob');
+  // A check tab opened since, by an alarm handled first, is current.
+  if (job?.running && !(job.pending && await openedThisSession(job.pending.tabId))) {
+    const dropped = job.pending ? 1 : 0;
+    await api.storage.local.set({
+      scanJob: { ...job, pending: null, checked: job.checked + dropped, failed: job.failed + dropped, activeAt: 0 }
+    });
+  }
   await schedulePeriodic();
 }
-api.runtime.onInstalled.addListener(resetScanJob);
-api.runtime.onStartup.addListener(resetScanJob);
+api.runtime.onInstalled.addListener(resumeAfterRestart);
+api.runtime.onStartup.addListener(resumeAfterRestart);
 schedulePeriodic().catch(error => setStatus(`Scheduling error: ${errorText(error)}`));

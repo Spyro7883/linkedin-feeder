@@ -19,7 +19,7 @@ FILES = (
     'auto-backup.js', 'background.js', 'backup.js', 'backup-page.css', 'backup-page.html', 'backup-page.js',
     'diagnostic.js', 'download-json.js', 'feeder.css', 'feeder.js',
     'interactions.js', 'linkedin-page.js', 'linkedin.js', 'popup.css', 'popup.html', 'popup.js',
-    'post-date.js', 'post-view.js', 'source.js', 'worker.js',
+    'post-date.js', 'post-view.js', 'source.js', 'store-lock.js', 'worker.js',
 )
 
 
