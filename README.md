@@ -2,6 +2,11 @@
 
 An experimental browser extension that saves posts from selected LinkedIn sources locally and displays them in a two-column workspace on the Feeder reader page.
 
+> [!WARNING]
+> LinkedIn prohibits extensions that scrape or automate activity on its site, and using this extension may lead to account restrictions. See [LinkedIn's policy](https://www.linkedin.com/help/linkedin/answer/a1341543).
+>
+> The main risk is the checks. Each check opens the posts, reactions and comments pages of every followed profile, one page for each group or company, and the home feed. The author's account received a LinkedIn warning about accessing a large amount of profile data while daily automatic checks of 10 profiles and a group, 32 pages per check, ran in two browsers. Follow few sources, use the extension in one browser only, turn off automatic checks, and select **Check now** only occasionally. Opening an activity page and scrolling through it yourself opens no additional pages.
+
 ![The LinkedIn panel on the Feeder reader page, showing example posts](docs/screenshot.png)
 
 ## Install
@@ -44,7 +49,7 @@ The extension is used in Firefox and Chrome. An unpacked extension stays install
 
 1. Sign in to LinkedIn in the same browser.
 2. Open the extension and add a LinkedIn URL, such as a profile (`https://www.linkedin.com/in/example/`), a group (`https://www.linkedin.com/groups/123/`), or a company (`https://www.linkedin.com/company/example/`). The extension uses the name from the page title when available; otherwise it shows a label derived from the URL.
-3. Select **Check now**, or leave **Check automatically once a day** enabled.
+3. Select **Check now**. **Check automatically once a day** is on by default; turning it off is recommended, as explained in the warning above.
 4. Open or reload `https://feeder.co/reader` and select **LinkedIn** in the sidebar. If the sidebar cannot be detected, a floating LinkedIn button appears instead.
 
 ![The extension menu with example sources](docs/menu.png)
@@ -78,7 +83,6 @@ In Firefox, the extension requests `tabHide` when it is loaded. Allow that permi
 - Group and company page support is experimental and has not been verified on live pages. A group must be accessible to the signed-in account; joining or following it is not performed by the extension.
 - Up to 500 posts, including their visible text, are stored in the browser's extension storage. Removing the extension removes its stored data. Removing a person hides their posts but does not erase their stored copies. Individual posts cannot be deleted from the panel; opening a post marks it read and clears its notification, and the ✓ circle above the post, as in Feeder, marks it unread again. Hover over a post in the list, as in Feeder, to star it or to mark it read or unread with the ✓ button, without opening it. Above an opened post, as in Feeder, the arrows on the left open the post above or below it in the list shown, and the buttons on the right open it on LinkedIn, star it, or mark it read or unread. A starred post is listed under **Starred**, marked ★ in the list, and never dropped to make room for newer posts.
 - The extension does not request your password or send extracted posts to a server operated by this project. It accesses LinkedIn using your existing browser session. Its reader adds post content to the Feeder page, so scripts running on that page can access the displayed content. The Firefox signing package declares browsing activity and website content conservatively; the extension opens selected LinkedIn URLs and displays their content on Feeder.
-- LinkedIn prohibits extensions that scrape or automate activity on its site. Using the extension may lead to account restrictions. See [LinkedIn's policy](https://www.linkedin.com/help/linkedin/answer/a1341543).
 - Checks have been run with a real LinkedIn account in Firefox and Chrome. This does not guarantee that every post or interaction is found; see above.
 
 ## Interaction diagnostics
