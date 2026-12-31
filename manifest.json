@@ -1,12 +1,12 @@
 {
   "manifest_version": 3,
   "name": "My LinkedIn Feed for Feeder",
-  "version": "0.9.6",
+  "version": "0.9.7",
   "description": "Save posts from selected LinkedIn profiles locally and display them in Feeder.",
   "permissions": ["storage", "alarms", "tabHide", "tabGroups", "downloads", "offscreen"],
   "host_permissions": ["https://www.linkedin.com/*", "https://feeder.co/*"],
   "action": {"default_title": "My LinkedIn Feed for Feeder", "default_popup": "popup.html"},
-  "background": {"scripts": ["source.js", "post-date.js", "post-view.js", "backup.js", "store-lock.js", "auto-backup.js", "background.js"], "service_worker": "worker.js"},
+  "background": {"scripts": ["source.js", "post-date.js", "post-view.js", "backup.js", "store-lock.js", "auto-backup.js", "scheduler.js", "background.js"], "service_worker": "worker.js"},
   "content_scripts": [
     {"matches": ["https://www.linkedin.com/*"], "js": ["source.js", "linkedin-page.js", "interactions.js", "post-date.js", "post-view.js", "diagnostic.js", "store-lock.js", "linkedin.js"], "run_at": "document_idle"},
     {"matches": ["https://feeder.co/reader*"], "js": ["post-date.js", "post-view.js", "store-lock.js", "feeder.js"], "css": ["feeder.css"], "run_at": "document_idle"}
