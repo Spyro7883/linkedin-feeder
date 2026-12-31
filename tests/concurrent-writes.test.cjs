@@ -100,7 +100,8 @@ function menu(ext) {
   const context = {
     document: { querySelector: $, createElement: element },
     browser: { storage: { local: ext.storage(), onChanged: { addListener() {} } }, runtime: ext.runtime, tabs: {}, permissions: {} },
-    SourceUtils, StoreLock, Date, downloadJSON() {}
+    SourceUtils, StoreLock, Scheduler: require('../scheduler.js'), Date, downloadJSON() {},
+    setTimeout() { return 1; }, clearTimeout() {}
   };
   vm.createContext(context);
   vm.runInContext(read('popup.js'), context);

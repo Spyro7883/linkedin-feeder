@@ -29,12 +29,13 @@
     </div>
 
     <div class="scan-controls">
-      <label><input id="auto" type="checkbox"> Check automatically once a day</label>
+      <label><input id="auto" type="checkbox"> Check automatically</label>
       <label><input id="hide-tabs" type="checkbox"> Hide check tabs</label>
       <p id="hide-status" class="hint" role="status"></p>
       <button id="scan" type="button">Check now</button>
       <p id="scan-status" class="hint" role="status"></p>
-      <p class="hint">Checks temporarily open LinkedIn tabs. Firefox can hide them; Chrome collapses them into a "LinkedIn check" group. Posts appear in the LinkedIn panel in Feeder.</p>
+      <p id="scan-schedule" class="hint" role="status"></p>
+      <p class="hint">Automatic checks are off until you turn them on. Once on, each source is checked about every three days, a few pages at a time, between 08:00 and 23:00. Checks temporarily open LinkedIn tabs. Firefox can hide them; Chrome collapses them into a "LinkedIn check" group. Posts appear in the LinkedIn panel in Feeder.</p>
     </div>
 
     <!-- Diagnostics, for when posts are not saved, such as after LinkedIn changes its pages. -->
@@ -48,6 +49,7 @@
     </details>
   </main>
   <script src="source.js"></script>
+  <script src="scheduler.js"></script>
   <script src="store-lock.js"></script>
   <script src="download-json.js"></script>
   <script src="popup.js"></script>

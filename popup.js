@@ -10,7 +10,7 @@ const hideStatus = document.querySelector('#hide-status');
 const diagnosticStatus = document.querySelector('#diagnostic-status');
 
 // Everything the menu shows. It is shown again whenever one of these changes.
-const SHOWN_KEYS = ['people', 'posts', 'linkedinDiagnostic', 'scanStatus', 'autoBackupStatus', 'autoEnabled', 'hideCheckTabs'];
+const SHOWN_KEYS = ['people', 'posts', 'linkedinDiagnostic', 'scanStatus', 'autoBackupStatus', 'autoEnabled', 'hideCheckTabs', 'scheduler', 'scanJob'];
 
 // True while a change of the "Hide check tabs" box is being saved.
 let hideTogglePending = false;
@@ -20,7 +20,7 @@ let hideTogglePending = false;
 async function render() {
   const {
     people = [], posts = [], linkedinDiagnostic, scanStatus, autoBackupStatus,
-    autoEnabled = true, hideCheckTabs = false
+    autoEnabled = false, hideCheckTabs = false, scheduler = {}, scanJob
   } = await api.storage.local.get(SHOWN_KEYS);
   document.querySelector('#auto-backup-status').textContent = autoBackupStatus
     ? autoBackupStatus.message
@@ -30,13 +30,47 @@ async function render() {
   if (!hideTogglePending) document.querySelector('#hide-tabs').checked = hideCheckTabs;
   document.querySelector('#scan-status').textContent = scanStatus
     ? `${scanStatus.message} · ${timeOf(scanStatus.at)}`
-    : 'Automatic checks run once a day while the browser and extension are active.';
+    : 'Automatic checks run while the browser and extension are active.';
+  document.querySelector('#scan-schedule').textContent = scheduleText(scheduler, scanJob, autoEnabled);
   document.querySelector('#diagnostic').textContent = diagnosticText(linkedinDiagnostic, posts.length);
+  showCooldown(scheduler);
   renderSources(people);
+}
+
+// While LinkedIn has asked for a sign-in or a security check, "Check now" is
+// not something to press past, so the button is turned off until the stop
+// ends; #scan-schedule says why and until when. The background refuses such a
+// check as well, so an old popup cannot start one either. A popup left open
+// comes back to life on its own the moment the stop is over. Only one timer is
+// ever waiting: each render replaces the last one.
+let cooldownTimer = null;
+function showCooldown(scheduler) {
+  if (cooldownTimer !== null) clearTimeout(cooldownTimer);
+  cooldownTimer = null;
+  const left = (scheduler.cooldownUntil || 0) - Date.now();
+  document.querySelector('#scan').disabled = left > 0;
+  if (left > 0) cooldownTimer = setTimeout(render, left + 1000);
 }
 
 function timeOf(timestamp) {
   return new Date(timestamp).toLocaleTimeString('en-US');
+}
+
+// How much of today's allowance is left and when the next session is due. A
+// cooldown replaces both: nothing is checked until it ends.
+function scheduleText(scheduler, scanJob, autoEnabled) {
+  const now = Date.now();
+  const used = Scheduler.pagesToday(scheduler, now);
+  const today = `Pages today: ${used}/${Scheduler.DAILY_PAGE_LIMIT}.`;
+  if ((scheduler.cooldownUntil || 0) > now) {
+    const reason = scheduler.cooldownReason || 'LinkedIn asked the account to be verified.';
+    return `Automatic checks are stopped until ${new Date(scheduler.cooldownUntil).toLocaleString()}: ${reason} ${today}`;
+  }
+  if (scanJob?.running) return `${today} A check is running.`;
+  if (!autoEnabled) return `${today} Automatic checks are off.`;
+  if (used >= Scheduler.DAILY_PAGE_LIMIT) return `${today} The next check runs tomorrow.`;
+  const next = scheduler.nextSessionAt || 0;
+  return next > now ? `${today} Next session: ${timeOf(next)}.` : `${today} Next session: due now.`;
 }
 
 // What the extension last read on a LinkedIn page.
