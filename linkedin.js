@@ -195,8 +195,26 @@ function schedule() {
   captureTimer = setTimeout(() => { captureTimer = null; capture(); }, 1200);
 }
 
+// A background check waits while the user is on LinkedIn themselves, so note
+// when a page was actually looked at. The tabs a check opens are inactive, so
+// they are hidden and never counted as the user's own browsing. Writing this
+// at most once a minute keeps it off the path of every page change.
+const MANUAL_ACTIVITY_SAVE_MS = 60000;
+let manualActivitySavedAt = 0;
+async function noteManualActivity() {
+  const now = Date.now();
+  if (document.visibilityState !== 'visible' || now - manualActivitySavedAt < MANUAL_ACTIVITY_SAVE_MS) return;
+  manualActivitySavedAt = now;
+  try {
+    await chrome.storage.local.set({ lastManualActivity: now });
+  } catch {
+    // Not being able to note it only means a check may start a little sooner.
+  }
+}
+
 // Save the posts of followed sources from the cards on this page.
 async function captureCards() {
+  await noteManualActivity();
   const { people = [], posts = [], starredKeys = {} } = await chrome.storage.local.get(['people', 'posts', 'starredKeys']);
   readPagePostIds();
   const cards = document.querySelectorAll(LinkedInPage.CARD_SELECTOR);
@@ -414,6 +432,13 @@ async function moveMarks(moves) {
 
 new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
 let scrollScanRunning = false;
+// Between two scrolls. A few seconds let LinkedIn load the next cards, and
+// spacing them out keeps one check from asking for everything at once.
+const SCROLL_PAUSE_MIN_MS = 3000;
+const SCROLL_PAUSE_MAX_MS = 6000;
+function scrollPauseMs() {
+  return Math.round(SCROLL_PAUSE_MIN_MS + Math.random() * (SCROLL_PAUSE_MAX_MS - SCROLL_PAUSE_MIN_MS));
+}
 async function scanPage(screens) {
   if (scrollScanRunning || !(/^\/feed\/?$/i.test(location.pathname) || LinkedInPage.listedSource(location))) return;
   scrollScanRunning = true;
@@ -430,7 +455,7 @@ async function scanPage(screens) {
         .filter(Boolean).find(el => el.scrollHeight > el.clientHeight + 200 && el.clientHeight > 200);
       if (scrollable && scrollable !== document.scrollingElement) scrollable.scrollBy(0, Math.max(400, scrollable.clientHeight * 0.8));
       else window.scrollBy(0, Math.max(400, window.innerHeight * 0.8));
-      await new Promise(resolve => setTimeout(resolve, 2000));
+      await new Promise(resolve => setTimeout(resolve, scrollPauseMs()));
     }
     // The background closes the tab when told: save everything first.
     await captureLast();

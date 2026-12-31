@@ -418,3 +418,64 @@ test('a starred post without an ID keeps its star when it gets its LinkedIn link
   assert.equal(data.posts[0].url, rootURL);
   assert.deepEqual(data.starredKeys, { [PostView.key(data.posts[0])]: true });
 });
+
+// ---- Pacing a background check ----
+
+test('waits three to six seconds between scrolls', async () => {
+  const delays = [];
+  const context = {
+    PostView, PostDate, SourceUtils, LinkedInPage, StoreLock, Interactions, URL, Date,
+    chrome: { runtime: { onMessage: { addListener() {} }, async sendMessage() {} } },
+    location: { href: 'https://www.linkedin.com/feed/', pathname: '/feed/' },
+    document: { documentElement: {}, visibilityState: 'hidden', scrollingElement: null, querySelector: () => null, querySelectorAll: () => [] },
+    window: { innerHeight: 800, scrollBy() {} },
+    MutationObserver: class { observe() {} }, clearTimeout() {}
+  };
+  // The first timer is the capture schedule, which is left pending; the rest
+  // are the pauses between scrolls.
+  let first = true;
+  context.setTimeout = (fn, ms) => {
+    if (first) { first = false; return 1; }
+    delays.push(ms);
+    fn();
+    return 1;
+  };
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'linkedin.js'), 'utf8'), context);
+  vm.runInContext('capture = async () => {}', context);
+  await vm.runInContext('scanPage(3)', context);
+  assert.equal(delays.length, 3);
+  for (const ms of delays) assert.ok(ms >= 3000 && ms <= 6000, `pause of ${ms} ms`);
+  assert.ok(new Set(delays).size > 1 || delays.length === 1, 'the pauses are not all identical');
+});
+
+// A page read with the given visibility, returning what was saved.
+async function captureWithVisibility(visibilityState) {
+  const data = { people: [], posts: [] };
+  const context = {
+    PostView, PostDate, SourceUtils, LinkedInPage, StoreLock, Interactions, URL, Date,
+    chrome: {
+      storage: { local: {
+        async get(keys) { const result = {}; for (const key of (Array.isArray(keys) ? keys : [keys])) result[key] = data[key]; return result; },
+        async set(value) { Object.assign(data, structuredClone(value)); }
+      } },
+      runtime: { onMessage: { addListener() {} }, async sendMessage() {} }
+    },
+    location: { href: 'https://www.linkedin.com/feed/', pathname: '/feed/' },
+    document: { documentElement: {}, visibilityState, querySelectorAll: () => [] },
+    MutationObserver: class { observe() {} }, setTimeout() { return 1; }, clearTimeout() {}
+  };
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'linkedin.js'), 'utf8'), context);
+  await vm.runInContext('capture()', context);
+  return data;
+}
+
+test('notes when the user looked at LinkedIn, so a check can wait for them', async () => {
+  const seen = await captureWithVisibility('visible');
+  assert.ok(seen.lastManualActivity > Date.now() - 5000, 'a page the user is looking at is noted');
+  // The tabs a check opens are inactive, so they must not count as the user's
+  // own browsing: a check would then never find a moment to run.
+  const hidden = await captureWithVisibility('hidden');
+  assert.equal(hidden.lastManualActivity, undefined);
+});
