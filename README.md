@@ -5,7 +5,11 @@ An experimental browser extension that saves posts from selected LinkedIn source
 > [!WARNING]
 > LinkedIn prohibits extensions that scrape or automate activity on its site, and using this extension may lead to account restrictions. See [LinkedIn's policy](https://www.linkedin.com/help/linkedin/answer/a1341543).
 >
-> The main risk is the checks. Each check opens the posts, reactions and comments pages of every followed profile, one page for each group or company, and the home feed. The author's account received a LinkedIn warning about accessing a large amount of profile data while daily automatic checks of 10 profiles and a group, 32 pages per check, ran in two browsers. Follow few sources, use the extension in one browser only, turn off automatic checks, and select **Check now** only occasionally. Opening an activity page and scrolling through it yourself opens no additional pages.
+> The main risk is the checks, which open LinkedIn pages on your behalf. The author's account received a LinkedIn warning about accessing a large amount of profile data. That happened on an earlier version, which checked every source once a day — 32 pages per check for 10 profiles and a group — and ran in two browsers.
+>
+> Since 0.9.7 the checks are much smaller. **Automatic checks are off until you turn them on.** Once on, each source is checked about every three days, a session opens at most 6 pages and a day at most 12, only between 08:00 and 23:00, with 30 to 90 seconds between pages and one or two screens of scrolling per page. If LinkedIn answers with a sign-in, CAPTCHA or checkpoint page, the extension stops checking for 72 hours.
+>
+> Lower volume is not permission. LinkedIn's [User Agreement](https://www.linkedin.com/legal/user-agreement) (section 8.2) still prohibits this, and an account that has already been warned can be restricted further. Follow few sources, use the extension in one browser only, and after any warning start slowly: one session a day, profile `posts` pages only and no home feed, for a week or two. Stop altogether at any new warning. Opening an activity page and scrolling through it yourself opens no additional pages.
 
 ![The LinkedIn panel on the Feeder reader page, showing example posts](docs/screenshot.png)
 
@@ -49,7 +53,7 @@ The extension is used in Firefox and Chrome. An unpacked extension stays install
 
 1. Sign in to LinkedIn in the same browser.
 2. Open the extension and add a LinkedIn URL, such as a profile (`https://www.linkedin.com/in/example/`), a group (`https://www.linkedin.com/groups/123/`), or a company (`https://www.linkedin.com/company/example/`). The extension uses the name from the page title when available; otherwise it shows a label derived from the URL.
-3. Select **Check now**. **Check automatically once a day** is on by default; turning it off is recommended, as explained in the warning above.
+3. Select **Check now**. **Check automatically** is off until you turn it on; leave it off and check by hand if you prefer, as explained in the warning above.
 4. Open or reload `https://feeder.co/reader` and select **LinkedIn** in the sidebar. If the sidebar cannot be detected, a floating LinkedIn button appears instead.
 
 ![The extension menu with example sources](docs/menu.png)
@@ -68,9 +72,28 @@ After reinstalling, select **Import backup** and choose the most recent file, us
 
 ## Automatic checks
 
-While the browser and extension are active, checks run approximately once a day. For each followed profile, a check opens its posts, reactions and comments pages in turn; groups and companies use one page. There is a pause of about five seconds between pages. If the browser interrupts a check, or is closed during one, the rest of the check resumes within about half an hour when automatic checks are on, or when you select **Check now**. The page that was being checked then counts as unconfirmed. If the browser restores that page's tab after a restart, the extension leaves it open: by then its ID may belong to another tab. If a check became due while Firefox was closed, it starts a few minutes after the extension is loaded with sources. The time of the last check is included in backups. The extension opens one inactive tab at a time for the selected sources and closes it when done. After the first posts appear, a profile, group or company page is scrolled up to two screens to load more recent posts, for at most about one minute; a page with no recognizable posts is closed after approximately 30 seconds. The home feed is allowed up to two minutes for its background scan. If you select a tab opened by the extension, it stays open. Use the extension menu to turn automatic checks on or off or start a check immediately. Pages that do not load recognizable posts, including pages requesting sign-in, are reported as unconfirmed.
+Automatic checks are off until you turn on **Check automatically** in the extension menu. Nothing is checked on its own before that, on a new installation or after an update.
 
-When at least one profile is followed, each check also opens the LinkedIn home feed once and scrolls up to five screens in the temporary tab, without requiring manual scrolling. Recognized feed items where a followed person commented, reacted, or reposted are labeled with that action. This only includes activity LinkedIn actually displays to the signed-in user and that the extension recognizes; it does not guarantee every reaction or comment. The date shown is the estimated date of the underlying post, not the time of the interaction, which may be unavailable.
+Once they are on, checks run in small sessions rather than going through the whole list at once:
+
+- **One source about every three days**, give or take twelve hours. A profile is three pages (posts, reactions and comments), a group or company one page.
+- **At most 6 pages per session** and **at most 12 pages per day**, counted on the local day. These limits are absolute: a longer list is not checked faster, the sources simply stay due and the cycle gets longer by itself. The sources waiting longest go first.
+- Sessions run **between 08:00 and 23:00** local time, two to five hours apart, so about two a day.
+- **30 to 90 seconds between pages** and 3 to 6 seconds between scrolls. A source page is scrolled one or two screens after its first posts appear.
+- A session does not start while you have a LinkedIn tab open, or within ten minutes of your own use of LinkedIn. Only one check runs at a time.
+- When a list has no schedule yet — a new installation, an update, or a restored backup — it is spread over one cycle instead of being checked all at once.
+
+**If LinkedIn asks for a sign-in or a security check**, the extension stops. A check tab that reaches a checkpoint, authwall, sign-in or security address, or a page titled as unusual activity or a CAPTCHA, cancels the rest of the session and stops all checks for **72 hours**. The extension menu shows the reason and the time it ends, and **Check now** is turned off until then. There is no way to cut the stop short.
+
+**Check now** starts one ordinary session: the sources waiting longest, at most 6 pages, counted against the same 12 per day. It works while automatic checks are off, and it is refused while the checks are stopped or once the day is full. If nothing is strictly due it checks the sources waiting longest anyway, but never one already checked within the last day. The home feed stays a session of its own.
+
+**Missed checks are not made up for in a burst.** Nothing runs while the browser is closed or the laptop asleep; a source stays due, because it is only marked checked once its pages have been opened. After the browser starts, the extension waits two to ten minutes before anything runs. A backlog drains at the same 12 pages a day, so catching up can take several days, and the cycle stretches from three days to four or more. A missed home feed runs on its own at the next opportunity, never doubled up.
+
+The extension opens one inactive tab at a time and closes it when done. A page with no recognizable posts is closed after about 30 seconds; once posts appear, a source page is given about a minute and the home feed two minutes. Pages that do not load recognizable posts, including pages requesting sign-in, are reported as unconfirmed. If you select a tab opened by the extension, it stays open. If the browser interrupts a session, the page being checked counts as unconfirmed; if the browser restores that page's tab after a restart, the extension leaves it open, as by then its ID may belong to another tab. The time of the last check is included in backups; the per-source schedule is not, which is why a restored backup is spread over a cycle again.
+
+When at least one profile is followed, the LinkedIn home feed is checked **every three to four days, in a session of its own**, and scrolled two or three screens. Recognized feed items where a followed person commented, reacted, or reposted are labeled with that action. This only includes activity LinkedIn actually displays to the signed-in user and that the extension recognizes; it does not guarantee every reaction or comment. The date shown is the estimated date of the underlying post, not the time of the interaction, which may be unavailable. With only groups or companies followed, the feed is not opened at all.
+
+The extension menu shows how many pages the day has used out of 12, when the next session is due, and the reason and end time when checks are stopped.
 
 In Firefox, the extension requests `tabHide` when it is loaded. Allow that permission, then turn on **Hide check tabs** in the extension menu. Checking tabs are briefly created and then hidden; Firefox may show its own notification the first time. Chrome cannot hide tabs: there, **Hide check tabs** puts each checking tab into a collapsed tab group named **LinkedIn check**, so the tab bar shows only the group's title; select the title to see the tab. If hiding or grouping is unavailable or fails, checks continue with visible inactive tabs. The extension closes its own checking tabs when finished, including tabs LinkedIn redirected to a sign-in or other page. If you selected or unhid a checking tab, it is retained, shown and taken out of the group.
 
@@ -83,7 +106,7 @@ In Firefox, the extension requests `tabHide` when it is loaded. Allow that permi
 - Group and company page support is experimental and has not been verified on live pages. A group must be accessible to the signed-in account; joining or following it is not performed by the extension.
 - Up to 500 posts, including their visible text, are stored in the browser's extension storage. Removing the extension removes its stored data. Removing a person hides their posts but does not erase their stored copies. Individual posts cannot be deleted from the panel; opening a post marks it read and clears its notification, and the ✓ circle above the post, as in Feeder, marks it unread again. Hover over a post in the list, as in Feeder, to star it or to mark it read or unread with the ✓ button, without opening it. Above an opened post, as in Feeder, the arrows on the left open the post above or below it in the list shown, and the buttons on the right open it on LinkedIn, star it, or mark it read or unread. A starred post is listed under **Starred**, marked ★ in the list, and never dropped to make room for newer posts.
 - The extension does not request your password or send extracted posts to a server operated by this project. It accesses LinkedIn using your existing browser session. Its reader adds post content to the Feeder page, so scripts running on that page can access the displayed content. The Firefox signing package declares browsing activity and website content conservatively; the extension opens selected LinkedIn URLs and displays their content on Feeder.
-- Checks have been run with a real LinkedIn account in Firefox and Chrome. This does not guarantee that every post or interaction is found; see above.
+- Checks have been run with a real LinkedIn account in Firefox and Chrome, on versions up to 0.9.6. The smaller schedule introduced in 0.9.7 is covered by the automated tests below but has not yet been run against LinkedIn over a full three-day cycle. Neither guarantees that every post or interaction is found; see above.
 
 ## Interaction diagnostics
 
@@ -96,7 +119,9 @@ For a missing regular post, bring it into view and use **Export visible post dia
 Run the background-check tests with Node.js:
 
 ```sh
+node tests/scheduler.test.cjs
 node tests/background.test.cjs
+node tests/popup.test.cjs
 node tests/capture.test.cjs
 node tests/linkedin-page.test.cjs
 node tests/post-date.test.cjs
